@@ -1,8 +1,690 @@
 rules_version = '2';
+
+// AvaliaIF — regras do Firestore para o plano Spark (sem Cloud Functions).
+// Toda garantia de integridade contra alunos e outros servidores está aqui.
+// O modelo está descrito em docs/ARQUITETURA.md; os testes ficam em tests/security.
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if false;
+
+    // ---------- Identidade ----------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function verifiedGoogle() {
+      return signedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    // Domínio exato: matches() exige correspondência integral.
+    function isStaff() {
+      return verifiedGoogle() && myEmail().matches('[a-z0-9._%+-]+@ifsc[.]edu[.]br');
+    }
+
+    function isStudent() {
+      return verifiedGoogle() && myEmail().matches('[a-z0-9._%+-]+@aluno[.]ifsc[.]edu[.]br');
+    }
+
+    function isStudentEmail(value) {
+      return value is string && value.matches('[a-z0-9._%+-]+@aluno[.]ifsc[.]edu[.]br');
+    }
+
+    // ---------- Caminhos ----------
+
+    function classPath(classId) {
+      return /databases/$(database)/documents/classes/$(classId);
+    }
+
+    function cyclePath(classId, cycleId) {
+      return /databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId);
+    }
+
+    function auditPath(classId, logId) {
+      return /databases/$(database)/documents/classes/$(classId)/auditLogs/$(logId);
+    }
+
+    function isOwner(classId) {
+      return isStaff()
+        && exists(classPath(classId))
+        && get(classPath(classId)).data.ownerUid == request.auth.uid;
+    }
+
+    function memberPath(classId) {
+      return /databases/$(database)/documents/classes/$(classId)/members/$(myEmail());
+    }
+
+    function isActiveMember(classId) {
+      return isStudent()
+        && exists(memberPath(classId))
+        && get(memberPath(classId)).data.status == 'active';
+    }
+
+    function classActive(classId) {
+      return get(classPath(classId)).data.status == 'active';
+    }
+
+    function cycleData(classId, cycleId) {
+      return get(cyclePath(classId, cycleId)).data;
+    }
+
+    function studentVisibleStatus(status) {
+      return status in ['open', 'closed', 'published', 'archived'];
+    }
+
+    // ---------- Validações comuns ----------
+
+    function str(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+
+    function nullableTime(value) {
+      return value == null || value is timestamp;
+    }
+
+    function unchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function onlyChanged(fields) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields);
+    }
+
+    // Auditoria gravada na mesma requisição, com ação e ciclo esperados.
+    function auditedNow(classId, logId, action, cycleId) {
+      return logId is string
+        && !exists(auditPath(classId, logId))
+        && existsAfter(auditPath(classId, logId))
+        && getAfter(auditPath(classId, logId)).data.action == action
+        && getAfter(auditPath(classId, logId)).data.cycleId == cycleId;
+    }
+
+    // ---------- Perfis ----------
+
+    match /users/{uid} {
+      function validProfile() {
+        let d = request.resource.data;
+        return (isStaff() || isStudent())
+          && request.auth.uid == uid
+          && d.keys().hasOnly(['email', 'role', 'displayName', 'createdAt', 'lastLoginAt'])
+          && d.email == myEmail()
+          && d.role == (isStaff() ? 'staff' : 'student')
+          && str(d.displayName, 0, 200)
+          && d.lastLoginAt == request.time;
+      }
+
+      allow read: if signedIn() && request.auth.uid == uid;
+      allow create: if validProfile() && request.resource.data.createdAt == request.time;
+      allow update: if validProfile() && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+    }
+
+    // ---------- Modelos reutilizáveis ----------
+
+    match /evaluationTemplates/{templateId} {
+      function validTemplate() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['ownerUid', 'name', 'criteria', 'rubric', 'settings', 'createdAt', 'updatedAt'])
+          && d.ownerUid == request.auth.uid
+          && str(d.name, 1, 120)
+          && d.criteria is list && d.criteria.size() <= 10
+          && d.rubric is list && d.rubric.size() <= 10
+          && d.settings is map
+          && d.updatedAt == request.time;
+      }
+
+      allow read, delete: if isStaff() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isStaff() && validTemplate() && request.resource.data.createdAt == request.time;
+      allow update: if isStaff() && resource.data.ownerUid == request.auth.uid && validTemplate()
+        && request.resource.data.createdAt == resource.data.createdAt;
+    }
+
+    // Consulta do aluno às próprias matrículas (consulta de grupo de coleções por e-mail).
+    match /{path=**}/members/{memberEmail} {
+      allow read: if isStudent() && resource.data.email == myEmail();
+    }
+
+    // ---------- Turmas ----------
+
+    match /classes/{classId} {
+      function validClass() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['name', 'campus', 'course', 'subject', 'year', 'semester', 'description',
+            'ownerUid', 'ownerEmail', 'status', 'createdAt', 'updatedAt'])
+          && str(d.name, 1, 120)
+          && str(d.campus, 0, 120) && str(d.course, 0, 120) && str(d.subject, 0, 120)
+          && d.year is int && d.year >= 2000 && d.year <= 2100
+          && str(d.semester, 0, 20)
+          && str(d.description, 0, 2000)
+          && d.status in ['active', 'archived']
+          && d.updatedAt == request.time;
+      }
+
+      allow get: if (isStaff() && resource.data.ownerUid == request.auth.uid) || isActiveMember(classId);
+      allow list: if isStaff() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isStaff() && validClass()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerEmail == myEmail()
+        && request.resource.data.status == 'active'
+        && request.resource.data.createdAt == request.time;
+      allow update: if isStaff() && resource.data.ownerUid == request.auth.uid && validClass()
+        && unchanged(['ownerUid', 'ownerEmail', 'createdAt']);
+      allow delete: if false;
+
+      // ----- Matrículas: id do documento = e-mail normalizado do aluno -----
+      match /members/{memberEmail} {
+        function validMember() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['classId', 'email', 'name', 'studentNumber', 'status', 'addedAt', 'updatedAt'])
+            && d.classId == classId
+            && d.email == memberEmail
+            && isStudentEmail(memberEmail)
+            && str(d.name, 0, 200)
+            && str(d.studentNumber, 0, 40)
+            && d.status in ['active', 'removed']
+            && d.updatedAt == request.time;
+        }
+
+        allow read: if isOwner(classId) || (isStudent() && memberEmail == myEmail());
+        allow create: if isOwner(classId) && validMember() && request.resource.data.addedAt == request.time;
+        allow update: if isOwner(classId) && validMember() && unchanged(['addedAt']);
+        allow delete: if false;
+      }
+
+      // ----- Auditoria: somente inclusão -----
+      match /auditLogs/{logId} {
+        allow read: if isOwner(classId);
+        allow create: if isOwner(classId)
+          && request.resource.data.keys().hasOnly(['action', 'cycleId', 'target', 'reason', 'actorUid', 'actorEmail', 'at'])
+          && request.resource.data.action in ['cycle.open', 'cycle.extend', 'cycle.close', 'cycle.reopen',
+               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'assignment.waive', 'evaluation.moderate']
+          && str(request.resource.data.cycleId, 1, 100)
+          && str(request.resource.data.target, 0, 300)
+          && str(request.resource.data.reason, 0, 1000)
+          && request.resource.data.actorUid == request.auth.uid
+          && request.resource.data.actorEmail == myEmail()
+          && request.resource.data.at == request.time;
+        allow update, delete: if false;
+      }
+
+      // ---------- Ciclos ----------
+      match /cycles/{cycleId} {
+
+        function validConfig(d) {
+          return str(d.title, 1, 200)
+            && str(d.description, 0, 5000)
+            && d.settings is map
+            && d.settings.keys().hasAll(['allowSelfEvaluation', 'allowEvaluationEditing', 'requireAllEvaluations',
+                 'allowComments', 'requirePositiveFeedback', 'requireImprovementFeedback', 'anonymousFeedback',
+                 'resultsVisibility', 'showRanking', 'publicationMode', 'scoreScale', 'minEvaluationsForDisclosure',
+                 'academicComposition'])
+            && d.settings.allowSelfEvaluation is bool
+            && d.settings.allowEvaluationEditing is bool
+            && d.settings.requireAllEvaluations is bool
+            && d.settings.allowComments is bool
+            && d.settings.requirePositiveFeedback is bool
+            && d.settings.requireImprovementFeedback is bool
+            && d.settings.anonymousFeedback == true
+            && d.settings.resultsVisibility in ['private', 'comparative', 'shared']
+            && d.settings.showRanking is bool
+            && d.settings.publicationMode == 'manual'
+            && d.settings.scoreScale is number && d.settings.scoreScale > 0
+            && d.settings.minEvaluationsForDisclosure is int && d.settings.minEvaluationsForDisclosure >= 1
+            && d.criteria is list && d.criteria.size() >= 1 && d.criteria.size() <= 10
+            && d.criteriaIds is list && d.criteriaIds.size() == d.criteria.size()
+            && d.criteriaMax is map && d.criteriaMax.keys().hasOnly(d.criteriaIds) && d.criteriaMax.keys().hasAll(d.criteriaIds)
+            && d.criteriaVersion is int && d.criteriaVersion >= 1
+            && d.rubric is list && d.rubric.size() <= 10
+            && d.startAt is timestamp && d.endAt is timestamp && d.endAt > d.startAt;
+        }
+
+        function cycleKeys() {
+          return ['classId', 'title', 'description', 'status', 'settings', 'criteria', 'criteriaIds', 'criteriaMax',
+            'criteriaVersion', 'rubric', 'startAt', 'endAt', 'counters', 'lastSubmission', 'lastSubmissionAt',
+            'lastWaiver', 'lastAuditId', 'openedAt', 'closedAt', 'publishedAt', 'activePublicationId',
+            'publicationVersion', 'createdAt', 'updatedAt'];
+        }
+
+        function configFields() {
+          return ['title', 'description', 'settings', 'criteria', 'criteriaIds', 'criteriaMax', 'criteriaVersion',
+            'rubric', 'startAt', 'endAt'];
+        }
+
+        function pubPath(pubId) {
+          return /databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId)/publications/$(pubId);
+        }
+
+        function evalPath(evalId) {
+          return /databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId)/evaluations/$(evalId);
+        }
+
+        function assignmentPath(id) {
+          return /databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId)/assignments/$(id);
+        }
+
+        function submittedBefore(evalId) {
+          return exists(evalPath(evalId)) && get(evalPath(evalId)).data.status == 'submitted';
+        }
+
+        // --- Transições do servidor responsável ---
+
+        function staffEdit(d, o) {
+          return (
+            // Rascunho: configuração livre.
+            (o.status == 'draft' && d.status == 'draft'
+              && onlyChanged(configFields().concat(['updatedAt'])))
+            // Início da abertura: a configuração fica congelada daqui em diante.
+            || (o.status == 'draft' && d.status == 'opening'
+              && onlyChanged(configFields().concat(['status', 'updatedAt'])))
+            // Cancelamento de abertura interrompida.
+            || (o.status == 'opening' && d.status == 'draft' && onlyChanged(['status', 'updatedAt']))
+            // Abertura concluída: fixa o total esperado.
+            || (o.status == 'opening' && d.status == 'open'
+              && onlyChanged(['status', 'counters', 'openedAt', 'lastAuditId', 'updatedAt'])
+              && d.counters.keys().hasOnly(['expected', 'submitted', 'waived'])
+              && d.counters.expected is int && d.counters.expected > 0
+              && d.counters.submitted == 0 && d.counters.waived == 0
+              && d.openedAt == request.time
+              && auditedNow(classId, d.lastAuditId, 'cycle.open', cycleId))
+            // Prorrogação do prazo.
+            || (o.status == 'open' && d.status == 'open'
+              && onlyChanged(['endAt', 'lastAuditId', 'updatedAt'])
+              && d.endAt is timestamp && d.endAt > o.endAt
+              && auditedNow(classId, d.lastAuditId, 'cycle.extend', cycleId))
+            // Dispensa justificada: uma atribuição por requisição.
+            || (o.status == 'open' && d.status == 'open'
+              && onlyChanged(['counters', 'lastWaiver', 'updatedAt'])
+              && d.counters.diff(o.counters).affectedKeys().hasOnly(['waived'])
+              && d.counters.waived == o.counters.waived + 1
+              && d.lastWaiver is string
+              && get(assignmentPath(d.lastWaiver)).data.status == 'pending'
+              && getAfter(assignmentPath(d.lastWaiver)).data.status == 'waived'
+              && getAfter(assignmentPath(d.lastWaiver)).data.waivedAt == request.time)
+            // Encerramento: exige zero pendências quando configurado (RN20).
+            || (o.status == 'open' && d.status == 'closed'
+              && onlyChanged(['status', 'closedAt', 'lastAuditId', 'updatedAt'])
+              && (!o.settings.requireAllEvaluations
+                  || o.counters.submitted + o.counters.waived == o.counters.expected)
+              && d.closedAt == request.time
+              && auditedNow(classId, d.lastAuditId, 'cycle.close', cycleId))
+            // Reabertura antes da publicação.
+            || (o.status == 'closed' && d.status == 'open'
+              && o.activePublicationId == null
+              && onlyChanged(['status', 'endAt', 'closedAt', 'lastAuditId', 'updatedAt'])
+              && d.closedAt == null
+              && d.endAt is timestamp && d.endAt > request.time
+              && auditedNow(classId, d.lastAuditId, 'cycle.reopen', cycleId))
+            // Publicação: troca única para uma versão completa.
+            || (o.status == 'closed' && d.status == 'published'
+              && onlyChanged(['status', 'activePublicationId', 'publicationVersion', 'publishedAt', 'lastAuditId', 'updatedAt'])
+              && validSwitch(d, o)
+              && auditedNow(classId, d.lastAuditId, 'cycle.publish', cycleId))
+            // Republicação: substitui a versão visível.
+            || (o.status == 'published' && d.status == 'published'
+              && onlyChanged(['activePublicationId', 'publicationVersion', 'publishedAt', 'lastAuditId', 'updatedAt'])
+              && validSwitch(d, o)
+              && getAfter(pubPath(o.activePublicationId)).data.status == 'superseded'
+              && auditedNow(classId, d.lastAuditId, 'cycle.republish', cycleId))
+            // Revogação justificada: preserva a versão e oculta os resultados.
+            || (o.status == 'published' && d.status == 'closed'
+              && onlyChanged(['status', 'activePublicationId', 'publishedAt', 'lastAuditId', 'updatedAt'])
+              && d.activePublicationId == null && d.publishedAt == null
+              && getAfter(pubPath(o.activePublicationId)).data.status == 'revoked'
+              && auditedNow(classId, d.lastAuditId, 'cycle.revoke', cycleId))
+            // Arquivamento.
+            || (o.status in ['draft', 'closed', 'published'] && d.status == 'archived'
+              && onlyChanged(['status', 'lastAuditId', 'updatedAt'])
+              && auditedNow(classId, d.lastAuditId, 'cycle.archive', cycleId))
+          ) && d.updatedAt == request.time;
+        }
+
+        function validSwitch(d, o) {
+          return d.activePublicationId is string
+            && getAfter(pubPath(d.activePublicationId)).data.status == 'complete'
+            && getAfter(pubPath(d.activePublicationId)).data.version == o.publicationVersion + 1
+            && d.publicationVersion == o.publicationVersion + 1
+            && d.publishedAt == request.time;
+        }
+
+        // --- Contador de envios mantido pelo aluno, verificado contra a avaliação ---
+
+        function studentSubmission(d, o) {
+          return isActiveMember(classId)
+            && o.status == 'open'
+            && onlyChanged(['counters', 'lastSubmission', 'lastSubmissionAt'])
+            && d.counters.diff(o.counters).affectedKeys().hasOnly(['submitted'])
+            && d.lastSubmission is string
+            && d.lastSubmissionAt == request.time
+            && getAfter(evalPath(d.lastSubmission)).data.status == 'submitted'
+            && getAfter(evalPath(d.lastSubmission)).data.evaluatorEmail == myEmail()
+            && getAfter(evalPath(d.lastSubmission)).data.updatedAt == request.time
+            && d.counters.submitted == o.counters.submitted + (submittedBefore(d.lastSubmission) ? 0 : 1);
+        }
+
+        allow get: if isOwner(classId)
+          || (isActiveMember(classId) && studentVisibleStatus(resource.data.status));
+        allow list: if isOwner(classId)
+          || (isActiveMember(classId) && resource.data.status in ['open', 'closed', 'published', 'archived']);
+
+        allow create: if isOwner(classId) && classActive(classId)
+          && request.resource.data.keys().hasOnly(cycleKeys())
+          && request.resource.data.keys().hasAll(cycleKeys())
+          && validConfig(request.resource.data)
+          && request.resource.data.classId == classId
+          && request.resource.data.status == 'draft'
+          && request.resource.data.counters == {'expected': 0, 'submitted': 0, 'waived': 0}
+          && request.resource.data.lastSubmission == null
+          && request.resource.data.lastSubmissionAt == null
+          && request.resource.data.lastWaiver == null
+          && request.resource.data.lastAuditId == null
+          && request.resource.data.openedAt == null
+          && request.resource.data.closedAt == null
+          && request.resource.data.publishedAt == null
+          && request.resource.data.activePublicationId == null
+          && request.resource.data.publicationVersion == 0
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.updatedAt == request.time;
+
+        allow update: if request.resource.data.keys().hasOnly(cycleKeys())
+          && validConfig(request.resource.data)
+          && (
+            (isOwner(classId) && staffEdit(request.resource.data, resource.data))
+            || studentSubmission(request.resource.data, resource.data)
+          );
+
+        allow delete: if false;
+
+        // ----- Projetos: editáveis somente no rascunho -----
+        match /projects/{projectId} {
+          function validProject() {
+            let d = request.resource.data;
+            return d.keys().hasOnly(['title', 'description', 'teamName', 'memberEmails', 'memberNames', 'imageUrl',
+                'repositoryUrl', 'applicationUrl', 'videoUrl', 'instructions', 'order', 'createdAt', 'updatedAt'])
+              && str(d.title, 1, 200)
+              && str(d.description, 0, 5000)
+              && str(d.teamName, 0, 120)
+              && d.memberEmails is list && d.memberEmails.size() <= 20
+              && d.memberNames is list && d.memberNames.size() == d.memberEmails.size()
+              && str(d.imageUrl, 0, 1000) && str(d.repositoryUrl, 0, 1000)
+              && str(d.applicationUrl, 0, 1000) && str(d.videoUrl, 0, 1000)
+              && str(d.instructions, 0, 5000)
+              && d.order is int
+              && d.updatedAt == request.time;
+          }
+
+          allow read: if isOwner(classId)
+            || (isActiveMember(classId) && studentVisibleStatus(cycleData(classId, cycleId).status));
+          allow create: if isOwner(classId) && cycleData(classId, cycleId).status == 'draft'
+            && projectId.matches('[a-z0-9][a-z0-9-]{0,39}')
+            && validProject() && request.resource.data.createdAt == request.time;
+          allow update: if isOwner(classId) && cycleData(classId, cycleId).status == 'draft'
+            && validProject() && unchanged(['createdAt']);
+          allow delete: if isOwner(classId) && cycleData(classId, cycleId).status == 'draft';
+        }
+
+        // ----- Retrato dos participantes, fixado na abertura (RN34) -----
+        match /participants/{email} {
+          allow read: if isOwner(classId);
+          allow create, update: if isOwner(classId)
+            && cycleData(classId, cycleId).status == 'opening'
+            && request.resource.data.keys().hasOnly(['email', 'name', 'studentNumber', 'projectIds', 'createdAt'])
+            && request.resource.data.email == email
+            && isStudentEmail(email)
+            && str(request.resource.data.name, 0, 200)
+            && str(request.resource.data.studentNumber, 0, 40)
+            && request.resource.data.projectIds is list
+            && request.resource.data.createdAt == request.time;
+          allow delete: if isOwner(classId) && cycleData(classId, cycleId).status in ['draft', 'opening'];
+        }
+
+        // ----- Atribuições: criadas pelo servidor; o aluno apenas lê as suas -----
+        match /assignments/{assignmentId} {
+          function validNewAssignment() {
+            let d = request.resource.data;
+            let cycle = cycleData(classId, cycleId);
+            let projectPath = /databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId)/projects/$(d.projectId);
+            return d.keys().hasOnly(['participantEmail', 'participantName', 'projectId', 'status', 'required',
+                'waiverReason', 'waivedBy', 'waivedAt', 'waiverAuditId', 'createdAt'])
+              && isStudentEmail(d.participantEmail)
+              && str(d.participantName, 0, 200)
+              && d.projectId is string
+              && assignmentId == d.projectId + '__' + d.participantEmail
+              && exists(projectPath)
+              && (cycle.settings.allowSelfEvaluation || !(d.participantEmail in get(projectPath).data.memberEmails))
+              && d.status == 'pending' && d.required == true
+              && d.waiverReason == null && d.waivedBy == null && d.waivedAt == null && d.waiverAuditId == null
+              && d.createdAt == request.time;
+          }
+
+          function validWaiver() {
+            let d = request.resource.data;
+            let o = resource.data;
+            let cycleAfter = getAfter(cyclePath(classId, cycleId)).data;
+            let cycle = cycleData(classId, cycleId);
+            return cycle.status == 'open'
+              && o.status == 'pending'
+              && d.status == 'waived'
+              && onlyChanged(['status', 'waiverReason', 'waivedBy', 'waivedAt', 'waiverAuditId'])
+              && d.waiverReason is string && d.waiverReason.trim().size() >= 5 && d.waiverReason.size() <= 500
+              && d.waivedBy == request.auth.uid
+              && d.waivedAt == request.time
+              && auditedNow(classId, d.waiverAuditId, 'assignment.waive', cycleId)
+              && getAfter(auditPath(classId, d.waiverAuditId)).data.target == assignmentId
+              && !submittedBefore(assignmentId)
+              && cycleAfter.lastWaiver == assignmentId
+              && cycleAfter.counters.waived == cycle.counters.waived + 1;
+          }
+
+          allow get: if isOwner(classId)
+            || (isActiveMember(classId) && resource.data.participantEmail == myEmail());
+          allow list: if isOwner(classId)
+            || (isActiveMember(classId) && resource.data.participantEmail == myEmail());
+          allow create: if isOwner(classId) && cycleData(classId, cycleId).status == 'opening' && validNewAssignment();
+          allow update: if isOwner(classId) && (
+            (cycleData(classId, cycleId).status == 'opening' && validNewAssignment())
+            || validWaiver());
+          allow delete: if isOwner(classId) && cycleData(classId, cycleId).status in ['draft', 'opening'];
+        }
+
+        // ----- Avaliações: id = id da atribuição (RN10) -----
+        match /evaluations/{evalId} {
+
+          function scoreOk(scores, cycle, i, complete) {
+            return cycle.criteriaIds.size() <= i
+              || (cycle.criteriaIds[i] in scores
+                  ? (scores[cycle.criteriaIds[i]] is number
+                     && scores[cycle.criteriaIds[i]] >= 0
+                     && scores[cycle.criteriaIds[i]] <= cycle.criteriaMax[cycle.criteriaIds[i]])
+                  : !complete);
+          }
+
+          function validScores(scores, cycle, complete) {
+            return scores is map
+              && scores.keys().hasOnly(cycle.criteriaIds)
+              && scoreOk(scores, cycle, 0, complete) && scoreOk(scores, cycle, 1, complete)
+              && scoreOk(scores, cycle, 2, complete) && scoreOk(scores, cycle, 3, complete)
+              && scoreOk(scores, cycle, 4, complete) && scoreOk(scores, cycle, 5, complete)
+              && scoreOk(scores, cycle, 6, complete) && scoreOk(scores, cycle, 7, complete)
+              && scoreOk(scores, cycle, 8, complete) && scoreOk(scores, cycle, 9, complete);
+          }
+
+          function validFeedback(f, settings, complete) {
+            return f is map
+              && f.keys().hasOnly(['strengths', 'improvements']) && f.keys().hasAll(['strengths', 'improvements'])
+              && str(f.strengths, 0, 2000) && str(f.improvements, 0, 2000)
+              && (settings.allowComments || (f.strengths == '' && f.improvements == ''))
+              && (!complete || !settings.requirePositiveFeedback || f.strengths.trim().size() > 0)
+              && (!complete || !settings.requireImprovementFeedback || f.improvements.trim().size() > 0);
+          }
+
+          function writable(previousRevision) {
+            let d = request.resource.data;
+            let cycle = cycleData(classId, cycleId);
+            let assignment = get(assignmentPath(evalId)).data;
+            let project = get(/databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId)/projects/$(assignment.projectId)).data;
+            let complete = d.status == 'submitted';
+            return isActiveMember(classId)
+              && classActive(classId)
+              && cycle.status == 'open'
+              && request.time >= cycle.startAt
+              && request.time < cycle.endAt
+              && assignment.participantEmail == myEmail()
+              && assignment.status == 'pending'
+              && (cycle.settings.allowSelfEvaluation || !(myEmail() in project.memberEmails))
+              && d.keys().hasOnly(['assignmentId', 'projectId', 'evaluatorEmail', 'evaluatorUid', 'status', 'scores',
+                   'feedback', 'criteriaVersion', 'revision', 'submittedAt', 'createdAt', 'updatedAt'])
+              && d.assignmentId == evalId
+              && d.projectId == assignment.projectId
+              && d.evaluatorEmail == myEmail()
+              && d.evaluatorUid == request.auth.uid
+              && d.criteriaVersion == cycle.criteriaVersion
+              && d.status in ['draft', 'submitted']
+              && validScores(d.scores, cycle, complete)
+              && validFeedback(d.feedback, cycle.settings, complete)
+              && d.updatedAt == request.time
+              && d.revision == previousRevision + (complete ? 1 : 0)
+              && (complete
+                  ? (d.submittedAt == request.time
+                     && getAfter(cyclePath(classId, cycleId)).data.lastSubmission == evalId
+                     && getAfter(cyclePath(classId, cycleId)).data.lastSubmissionAt == request.time)
+                  : d.submittedAt == null);
+          }
+
+          function ownAssignment() {
+            return isActiveMember(classId)
+              && exists(assignmentPath(evalId))
+              && get(assignmentPath(evalId)).data.participantEmail == myEmail();
+          }
+
+          // Leitura de documento inexistente: permitida ao dono da atribuição para carregar o formulário.
+          allow get: if isOwner(classId)
+            || (resource == null && ownAssignment())
+            || (resource != null && isActiveMember(classId) && resource.data.evaluatorEmail == myEmail());
+          allow list: if isOwner(classId)
+            || (isActiveMember(classId) && resource.data.evaluatorEmail == myEmail());
+          allow create: if writable(0) && request.resource.data.createdAt == request.time;
+          allow update: if writable(resource.data.revision)
+            && request.resource.data.createdAt == resource.data.createdAt
+            && request.resource.data.evaluatorEmail == resource.data.evaluatorEmail
+            // Uma avaliação enviada não volta a rascunho e só é editada se o ciclo permitir.
+            && (resource.data.status != 'submitted'
+                || (request.resource.data.status == 'submitted'
+                    && cycleData(classId, cycleId).settings.allowEvaluationEditing));
+          allow delete: if false;
+        }
+
+        // ----- Áreas privadas do servidor -----
+        match /moderation/{evalId} {
+          allow read: if isOwner(classId);
+          allow write: if isOwner(classId)
+            && cycleData(classId, cycleId).status in ['closed', 'published']
+            && request.resource.data.keys().hasOnly(['hideStrengths', 'hideImprovements', 'reason', 'moderatedBy', 'updatedAt'])
+            && request.resource.data.hideStrengths is bool
+            && request.resource.data.hideImprovements is bool
+            && str(request.resource.data.reason, 0, 500)
+            && request.resource.data.moderatedBy == request.auth.uid
+            && request.resource.data.updatedAt == request.time;
+        }
+
+        match /staffGrades/{projectId} {
+          allow read: if isOwner(classId);
+          allow write: if isOwner(classId)
+            && request.resource.data.keys().hasOnly(['grade', 'comment', 'updatedAt'])
+            && (request.resource.data.grade == null
+                || (request.resource.data.grade is number && request.resource.data.grade >= 0
+                    && request.resource.data.grade <= cycleData(classId, cycleId).settings.scoreScale))
+            && str(request.resource.data.comment, 0, 2000)
+            && request.resource.data.updatedAt == request.time;
+        }
+
+        // Apuração preliminar (privateResults da proposta): restrita ao servidor (RN22).
+        match /review/{docId} {
+          allow read: if isOwner(classId);
+          allow write: if isOwner(classId) && cycleData(classId, cycleId).status in ['closed', 'published'];
+        }
+
+        // ----- Publicações versionadas -----
+        match /publications/{pubId} {
+          function visibleToStudents() {
+            let cycle = cycleData(classId, cycleId);
+            return isActiveMember(classId)
+              && cycle.status in ['published', 'archived']
+              && cycle.activePublicationId == pubId;
+          }
+
+          allow read: if isOwner(classId) || visibleToStudents();
+          allow create: if isOwner(classId)
+            && cycleData(classId, cycleId).status in ['closed', 'published']
+            && request.resource.data.keys().hasOnly(['version', 'status', 'visibility', 'showRanking', 'minEvaluations',
+                 'cycleTitle', 'scoreScale', 'criteria', 'expectedResults', 'createdAt', 'createdBy', 'completedAt',
+                 'endedAt', 'endReason'])
+            && request.resource.data.status == 'preparing'
+            && request.resource.data.version == cycleData(classId, cycleId).publicationVersion + 1
+            && request.resource.data.visibility == cycleData(classId, cycleId).settings.resultsVisibility
+            && request.resource.data.showRanking == cycleData(classId, cycleId).settings.showRanking
+            && request.resource.data.minEvaluations == cycleData(classId, cycleId).settings.minEvaluationsForDisclosure
+            && request.resource.data.expectedResults is int
+            && request.resource.data.createdAt == request.time
+            && request.resource.data.createdBy == request.auth.uid
+            && request.resource.data.completedAt == null
+            && request.resource.data.endedAt == null
+            && request.resource.data.endReason == null;
+          // preparing -> complete somente junto com a troca da versão visível do ciclo.
+          // complete -> superseded/revoked somente quando deixa de ser a versão visível.
+          allow update: if isOwner(classId) && (
+            (resource.data.status == 'preparing' && request.resource.data.status == 'complete'
+              && onlyChanged(['status', 'completedAt'])
+              && request.resource.data.completedAt == request.time
+              && getAfter(cyclePath(classId, cycleId)).data.activePublicationId == pubId)
+            || (resource.data.status == 'complete' && request.resource.data.status in ['superseded', 'revoked']
+              && onlyChanged(['status', 'endedAt', 'endReason'])
+              && request.resource.data.endedAt == request.time
+              && request.resource.data.endReason is string
+              && request.resource.data.endReason.trim().size() >= 5
+              && request.resource.data.endReason.size() <= 1000
+              && getAfter(cyclePath(classId, cycleId)).data.activePublicationId != pubId)
+          );
+          allow delete: if false;
+
+          // Resultado de cada projeto: visível somente aos autores (audienceEmails).
+          match /results/{projectId} {
+            allow get, list: if isOwner(classId)
+              || (visibleToStudents() && myEmail() in resource.data.audienceEmails);
+            allow create: if isOwner(classId)
+              && get(pubPath(pubId)).data.status == 'preparing'
+              && request.resource.data.keys().hasOnly(['projectId', 'projectTitle', 'teamName', 'audienceEmails',
+                   'version', 'statistics', 'criterionAverages', 'distribution', 'strengths', 'improvements',
+                   'withheld', 'academic', 'createdAt'])
+              && request.resource.data.projectId == projectId
+              && request.resource.data.audienceEmails is list
+              && request.resource.data.strengths is list
+              && request.resource.data.improvements is list
+              && request.resource.data.version == get(pubPath(pubId)).data.version
+              && request.resource.data.createdAt == request.time;
+            allow update, delete: if false;
+          }
+
+          // Panorama da turma: inexistente no modo privado.
+          match /overview/{docId} {
+            allow read: if isOwner(classId)
+              || (visibleToStudents() && get(pubPath(pubId)).data.visibility != 'private');
+            allow create: if isOwner(classId)
+              && get(pubPath(pubId)).data.status == 'preparing'
+              && get(pubPath(pubId)).data.visibility != 'private'
+              && request.resource.data.keys().hasOnly(['version', 'visibility', 'classAverage', 'classCriterionAverages',
+                   'projectsEvaluated', 'projects', 'createdAt'])
+              && request.resource.data.version == get(pubPath(pubId)).data.version
+              && request.resource.data.visibility == get(pubPath(pubId)).data.visibility
+              && request.resource.data.createdAt == request.time;
+            allow update, delete: if false;
+          }
+        }
+      }
     }
   }
 }

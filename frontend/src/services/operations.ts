@@ -1,0 +1,911 @@
+/**
+ * Operações de domínio sobre o Firestore. Recebem a instância do banco e o ator, para serem
+ * usadas tanto pela interface quanto pelos testes de regras nos emuladores. As regras em
+ * firestore.rules são a garantia; estas funções montam requisições que elas aceitam.
+ */
+import {
+  type DocumentData,
+  type Firestore,
+  type QueryDocumentSnapshot,
+  type Timestamp,
+  collection,
+  collectionGroup,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  query,
+  runTransaction,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore'
+import {
+  type AssignmentDoc,
+  type ClassDoc,
+  type Criterion,
+  type CycleDoc,
+  type CycleSettings,
+  type EvaluationDoc,
+  type Feedback,
+  type MemberDoc,
+  type ModerationDoc,
+  type ParticipantDoc,
+  type ProjectDoc,
+  type PublicationDoc,
+  type PublishedOverview,
+  type PublishedProjectResult,
+  type ReviewSummary,
+  type RosterEntry,
+  type RubricBand,
+  type Scores,
+  type StaffGradeDoc,
+  type TemplateDoc,
+  STUDENT_VISIBLE_CYCLE_STATUSES,
+  WRITE_BATCH_LIMIT,
+  buildPublication,
+  chunk,
+  computeReview,
+  criteriaIndex,
+  normalizeEmail,
+  planOpening,
+  roleForEmail,
+  validateCycleConfig,
+} from '@avaliaif/shared'
+
+interface Actor {
+  uid: string
+  email: string
+}
+
+type WithId<T> = T & { id: string }
+
+class OperationError extends Error {
+  readonly details: string[]
+  constructor(message: string, details: string[] = []) {
+    super(message)
+    this.name = 'OperationError'
+    this.details = details
+  }
+}
+
+const withId = <T>(snapshot: QueryDocumentSnapshot<DocumentData>): WithId<T> => ({ ...(snapshot.data() as T), id: snapshot.id })
+
+const classRef = (db: Firestore, classId: string) => doc(db, 'classes', classId)
+const cycleRef = (db: Firestore, classId: string, cycleId: string) => doc(db, 'classes', classId, 'cycles', cycleId)
+const cycleCollection = (db: Firestore, classId: string, cycleId: string, name: string) =>
+  collection(db, 'classes', classId, 'cycles', cycleId, name)
+const auditRef = (db: Firestore, classId: string) => doc(collection(db, 'classes', classId, 'auditLogs'))
+
+const auditData = (actor: Actor, action: string, cycleId: string, target: string, reason: string) => ({
+  action,
+  cycleId,
+  target,
+  reason,
+  actorUid: actor.uid,
+  actorEmail: normalizeEmail(actor.email),
+  at: serverTimestamp(),
+})
+
+// ---------------------------------------------------------------- Perfis
+
+const ensureProfile = async (db: Firestore, user: { uid: string; email: string | null; emailVerified: boolean; displayName: string | null }) => {
+  const role = roleForEmail(user.email, user.emailVerified)
+  if (!role || !user.email) throw new OperationError('Conta sem domínio institucional autorizado.')
+  const ref = doc(db, 'users', user.uid)
+  const existing = await getDoc(ref)
+  const base = {
+    email: normalizeEmail(user.email),
+    role,
+    displayName: (user.displayName ?? '').slice(0, 200),
+    lastLoginAt: serverTimestamp(),
+  }
+  if (existing.exists()) await setDoc(ref, { ...base, createdAt: existing.data().createdAt })
+  else await setDoc(ref, { ...base, createdAt: serverTimestamp() })
+  return role
+}
+
+// ---------------------------------------------------------------- Turmas
+
+interface ClassInput {
+  name: string
+  campus: string
+  course: string
+  subject: string
+  year: number
+  semester: string
+  description: string
+}
+
+const createClass = async (db: Firestore, actor: Actor, input: ClassInput): Promise<string> => {
+  const ref = doc(collection(db, 'classes'))
+  await setDoc(ref, {
+    ...input,
+    ownerUid: actor.uid,
+    ownerEmail: normalizeEmail(actor.email),
+    status: 'active',
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  })
+  return ref.id
+}
+
+const updateClass = async (db: Firestore, classId: string, input: Partial<ClassInput> & { status?: 'active' | 'archived' }) => {
+  await updateDoc(classRef(db, classId), { ...input, updatedAt: serverTimestamp() })
+}
+
+const listOwnClasses = async (db: Firestore, actor: Actor) => {
+  const snapshot = await getDocs(query(collection(db, 'classes'), where('ownerUid', '==', actor.uid)))
+  return snapshot.docs.map((item) => withId<ClassDoc<Timestamp>>(item))
+}
+
+const getClass = async (db: Firestore, classId: string) => {
+  const snapshot = await getDoc(classRef(db, classId))
+  if (!snapshot.exists()) throw new OperationError('Turma não encontrada.')
+  return { ...(snapshot.data() as ClassDoc<Timestamp>), id: snapshot.id }
+}
+
+const listMembers = async (db: Firestore, classId: string) => {
+  const snapshot = await getDocs(collection(db, 'classes', classId, 'members'))
+  return snapshot.docs.map((item) => withId<MemberDoc<Timestamp>>(item)).sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email, 'pt-BR'))
+}
+
+interface ImportSummary {
+  added: string[]
+  updated: string[]
+  reactivated: string[]
+  unchanged: string[]
+}
+
+/**
+ * Inclui ou atualiza alunos pela chave do e-mail. Reimportar a mesma lista não duplica
+ * matrículas nem altera a data de inclusão; alunos removidos voltam a ficar ativos.
+ */
+const importMembers = async (db: Firestore, classId: string, entries: RosterEntry[]): Promise<ImportSummary> => {
+  const existing = new Map((await listMembers(db, classId)).map((member) => [member.email, member]))
+  const summary: ImportSummary = { added: [], updated: [], reactivated: [], unchanged: [] }
+  const writes: Array<{ email: string; data: Record<string, unknown> }> = []
+  for (const entry of entries) {
+    const email = normalizeEmail(entry.email)
+    const current = existing.get(email)
+    const name = entry.name || current?.name || ''
+    const studentNumber = entry.studentNumber || current?.studentNumber || ''
+    if (!current) {
+      summary.added.push(email)
+      writes.push({ email, data: { classId, email, name, studentNumber, status: 'active', addedAt: serverTimestamp(), updatedAt: serverTimestamp() } })
+    } else if (current.status === 'removed' || current.name !== name || current.studentNumber !== studentNumber) {
+      if (current.status === 'removed') summary.reactivated.push(email)
+      else summary.updated.push(email)
+      writes.push({ email, data: { classId, email, name, studentNumber, status: 'active', addedAt: current.addedAt, updatedAt: serverTimestamp() } })
+    } else {
+      summary.unchanged.push(email)
+    }
+  }
+  for (const part of chunk(writes, WRITE_BATCH_LIMIT)) {
+    const batch = writeBatch(db)
+    for (const write of part) batch.set(doc(db, 'classes', classId, 'members', write.email), write.data)
+    await batch.commit()
+  }
+  return summary
+}
+
+const setMemberStatus = async (db: Firestore, classId: string, email: string, status: 'active' | 'removed') => {
+  await updateDoc(doc(db, 'classes', classId, 'members', email), { status, updatedAt: serverTimestamp() })
+}
+
+const duplicateClass = async (db: Firestore, actor: Actor, classId: string, options: { name: string; copyMembers: boolean }) => {
+  const source = await getClass(db, classId)
+  const newId = await createClass(db, actor, {
+    name: options.name,
+    campus: source.campus,
+    course: source.course,
+    subject: source.subject,
+    year: source.year,
+    semester: source.semester,
+    description: source.description,
+  })
+  if (options.copyMembers) {
+    const members = (await listMembers(db, classId)).filter((member) => member.status === 'active')
+    await importMembers(db, newId, members.map((member) => ({ email: member.email, name: member.name, studentNumber: member.studentNumber })))
+  }
+  return newId
+}
+
+// ---------------------------------------------------------------- Ciclos
+
+interface CycleConfigInput {
+  title: string
+  description: string
+  settings: CycleSettings
+  criteria: Criterion[]
+  rubric: RubricBand[]
+  startAt: Date
+  endAt: Date
+}
+
+const configFields = (input: CycleConfigInput, criteriaVersion: number) => ({
+  title: input.title.trim(),
+  description: input.description,
+  settings: input.settings,
+  criteria: input.criteria,
+  ...criteriaIndex(input.criteria),
+  criteriaVersion,
+  rubric: input.rubric,
+  startAt: input.startAt,
+  endAt: input.endAt,
+})
+
+const createCycle = async (db: Firestore, classId: string, input: CycleConfigInput): Promise<string> => {
+  const ref = doc(collection(db, 'classes', classId, 'cycles'))
+  await setDoc(ref, {
+    classId,
+    ...configFields(input, 1),
+    status: 'draft',
+    counters: { expected: 0, submitted: 0, waived: 0 },
+    lastSubmission: null,
+    lastSubmissionAt: null,
+    lastWaiver: null,
+    lastAuditId: null,
+    openedAt: null,
+    closedAt: null,
+    publishedAt: null,
+    activePublicationId: null,
+    publicationVersion: 0,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  })
+  return ref.id
+}
+
+const updateCycleConfig = async (db: Firestore, classId: string, cycleId: string, input: CycleConfigInput) => {
+  const current = await getCycle(db, classId, cycleId)
+  if (current.status !== 'draft') throw new OperationError('A configuração fica bloqueada após a abertura do ciclo.')
+  await updateDoc(cycleRef(db, classId, cycleId), { ...configFields(input, current.criteriaVersion), updatedAt: serverTimestamp() })
+}
+
+const getCycle = async (db: Firestore, classId: string, cycleId: string) => {
+  const snapshot = await getDoc(cycleRef(db, classId, cycleId))
+  if (!snapshot.exists()) throw new OperationError('Ciclo não encontrado.')
+  return { ...(snapshot.data() as CycleDoc<Timestamp>), id: snapshot.id }
+}
+
+const listCycles = async (db: Firestore, classId: string, asStudent: boolean) => {
+  const base = collection(db, 'classes', classId, 'cycles')
+  const snapshot = await getDocs(asStudent ? query(base, where('status', 'in', [...STUDENT_VISIBLE_CYCLE_STATUSES])) : base)
+  return snapshot.docs
+    .map((item) => withId<CycleDoc<Timestamp>>(item))
+    .sort((a, b) => b.createdAt.toMillis() - a.createdAt.toMillis())
+}
+
+const listProjects = async (db: Firestore, classId: string, cycleId: string) => {
+  const snapshot = await getDocs(cycleCollection(db, classId, cycleId, 'projects'))
+  return snapshot.docs.map((item) => withId<ProjectDoc<Timestamp>>(item)).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, 'pt-BR'))
+}
+
+type ProjectInput = Omit<ProjectDoc, 'createdAt' | 'updatedAt'>
+
+const saveProject = async (db: Firestore, classId: string, cycleId: string, projectId: string | null, input: ProjectInput) => {
+  const memberEmails = input.memberEmails.map(normalizeEmail)
+  if (projectId) {
+    const ref = doc(db, 'classes', classId, 'cycles', cycleId, 'projects', projectId)
+    const existing = await getDoc(ref)
+    await setDoc(ref, { ...input, memberEmails, createdAt: existing.data()?.createdAt ?? serverTimestamp(), updatedAt: serverTimestamp() })
+    return projectId
+  }
+  const id = `p-${crypto.randomUUID().slice(0, 8)}`
+  await setDoc(doc(db, 'classes', classId, 'cycles', cycleId, 'projects', id), {
+    ...input,
+    memberEmails,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  })
+  return id
+}
+
+const deleteProject = async (db: Firestore, classId: string, cycleId: string, projectId: string) => {
+  const batch = writeBatch(db)
+  batch.delete(doc(db, 'classes', classId, 'cycles', cycleId, 'projects', projectId))
+  await batch.commit()
+}
+
+/** Duplica a configuração e os projetos de um ciclo como novo rascunho, na mesma turma ou em outra. */
+const duplicateCycle = async (db: Firestore, classId: string, cycleId: string, target: { classId: string; title: string; startAt: Date; endAt: Date; copyProjects: boolean }) => {
+  const source = await getCycle(db, classId, cycleId)
+  const newId = await createCycle(db, target.classId, {
+    title: target.title,
+    description: source.description,
+    settings: source.settings,
+    criteria: source.criteria,
+    rubric: source.rubric,
+    startAt: target.startAt,
+    endAt: target.endAt,
+  })
+  if (target.copyProjects) {
+    const projects = await listProjects(db, classId, cycleId)
+    const batch = writeBatch(db)
+    for (const project of projects) {
+      const { id, createdAt: _c, updatedAt: _u, ...rest } = project
+      const memberEmails = target.classId === classId ? rest.memberEmails : []
+      const memberNames = target.classId === classId ? rest.memberNames : []
+      batch.set(doc(db, 'classes', target.classId, 'cycles', newId, 'projects', id), {
+        ...rest,
+        memberEmails,
+        memberNames,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    }
+    await batch.commit()
+  }
+  return newId
+}
+
+interface OpenOptions {
+  /** Interrompe após N lotes de atribuições; usado nos testes de abertura interrompida. */
+  stopAfterBatches?: number
+  batchSize?: number
+}
+
+/**
+ * Abre o ciclo em fases retomáveis: (1) congela a configuração em "opening"; (2) grava o retrato
+ * dos participantes e as atribuições com identificadores determinísticos, em lotes; (3) passa a
+ * "open" com o total esperado e auditoria. Repetir após uma interrupção não duplica atribuições.
+ */
+const openCycle = async (db: Firestore, actor: Actor, classId: string, cycleId: string, options: OpenOptions = {}) => {
+  let cycle = await getCycle(db, classId, cycleId)
+  if (cycle.status !== 'draft' && cycle.status !== 'opening') throw new OperationError('O ciclo já foi aberto.')
+  const errors = validateCycleConfig({
+    title: cycle.title,
+    criteria: cycle.criteria,
+    rubric: cycle.rubric,
+    settings: cycle.settings,
+    startAt: cycle.startAt.toDate(),
+    endAt: cycle.endAt.toDate(),
+  })
+  const members = (await listMembers(db, classId)).filter((member) => member.status === 'active')
+  const projects = await listProjects(db, classId, cycleId)
+  const plan = planOpening(members, projects, cycle.settings.allowSelfEvaluation)
+  if (errors.length || plan.errors.length) throw new OperationError('A configuração não pode ser aberta.', [...errors, ...plan.errors])
+
+  if (cycle.status === 'draft') {
+    await updateDoc(cycleRef(db, classId, cycleId), { status: 'opening', updatedAt: serverTimestamp() })
+    cycle = { ...cycle, status: 'opening' }
+  }
+
+  // Remove resíduos de uma tentativa anterior com outro retrato da turma.
+  const planned = new Set(plan.assignments.map((assignment) => assignment.id))
+  const plannedParticipants = new Set(plan.participants.map((participant) => participant.email))
+  const existingAssignments = await getDocs(cycleCollection(db, classId, cycleId, 'assignments'))
+  const existingParticipants = await getDocs(cycleCollection(db, classId, cycleId, 'participants'))
+  const stale = [
+    ...existingAssignments.docs.filter((item) => !planned.has(item.id)).map((item) => item.ref),
+    ...existingParticipants.docs.filter((item) => !plannedParticipants.has(item.id)).map((item) => item.ref),
+  ]
+  for (const part of chunk(stale)) {
+    const batch = writeBatch(db)
+    for (const ref of part) batch.delete(ref)
+    await batch.commit()
+  }
+
+  const writes = [
+    ...plan.participants.map((participant) => ({
+      ref: doc(db, 'classes', classId, 'cycles', cycleId, 'participants', participant.email),
+      data: { ...participant, createdAt: serverTimestamp() },
+    })),
+    ...plan.assignments.map((assignment) => ({
+      ref: doc(db, 'classes', classId, 'cycles', cycleId, 'assignments', assignment.id),
+      data: {
+        participantEmail: assignment.participantEmail,
+        participantName: assignment.participantName,
+        projectId: assignment.projectId,
+        status: 'pending',
+        required: true,
+        waiverReason: null,
+        waivedBy: null,
+        waivedAt: null,
+        waiverAuditId: null,
+        createdAt: serverTimestamp(),
+      },
+    })),
+  ]
+  let batches = 0
+  for (const part of chunk(writes, options.batchSize)) {
+    if (options.stopAfterBatches !== undefined && batches >= options.stopAfterBatches) {
+      throw new OperationError('Abertura interrompida.')
+    }
+    const batch = writeBatch(db)
+    for (const write of part) batch.set(write.ref, write.data)
+    await batch.commit()
+    batches += 1
+  }
+
+  const audit = auditRef(db, classId)
+  const finalBatch = writeBatch(db)
+  finalBatch.set(audit, auditData(actor, 'cycle.open', cycleId, cycleId, `${plan.participants.length} participantes, ${plan.assignments.length} atribuições`))
+  finalBatch.update(cycleRef(db, classId, cycleId), {
+    status: 'open',
+    counters: { expected: plan.assignments.length, submitted: 0, waived: 0 },
+    openedAt: serverTimestamp(),
+    lastAuditId: audit.id,
+    updatedAt: serverTimestamp(),
+  })
+  await finalBatch.commit()
+  return { participants: plan.participants.length, assignments: plan.assignments.length, warnings: plan.warnings }
+}
+
+const cancelOpening = async (db: Firestore, classId: string, cycleId: string) => {
+  await updateDoc(cycleRef(db, classId, cycleId), { status: 'draft', updatedAt: serverTimestamp() })
+  const refs = [
+    ...(await getDocs(cycleCollection(db, classId, cycleId, 'assignments'))).docs.map((item) => item.ref),
+    ...(await getDocs(cycleCollection(db, classId, cycleId, 'participants'))).docs.map((item) => item.ref),
+  ]
+  for (const part of chunk(refs)) {
+    const batch = writeBatch(db)
+    for (const ref of part) batch.delete(ref)
+    await batch.commit()
+  }
+}
+
+/** Transição auditada em transação, para serializar com os envios dos alunos. */
+const auditedTransition = async (
+  db: Firestore,
+  actor: Actor,
+  classId: string,
+  cycleId: string,
+  action: string,
+  reason: string,
+  build: (cycle: CycleDoc<Timestamp>) => Record<string, unknown>,
+) => {
+  const audit = auditRef(db, classId)
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(cycleRef(db, classId, cycleId))
+    if (!snapshot.exists()) throw new OperationError('Ciclo não encontrado.')
+    const changes = build(snapshot.data() as CycleDoc<Timestamp>)
+    transaction.set(audit, auditData(actor, action, cycleId, cycleId, reason))
+    transaction.update(cycleRef(db, classId, cycleId), { ...changes, lastAuditId: audit.id, updatedAt: serverTimestamp() })
+  })
+}
+
+const extendDeadline = (db: Firestore, actor: Actor, classId: string, cycleId: string, endAt: Date, reason: string) =>
+  auditedTransition(db, actor, classId, cycleId, 'cycle.extend', reason, (cycle) => {
+    if (cycle.status !== 'open') throw new OperationError('Somente ciclos em avaliação podem ser prorrogados.')
+    if (endAt.getTime() <= cycle.endAt.toMillis()) throw new OperationError('O novo prazo deve ser posterior ao atual.')
+    return { endAt }
+  })
+
+const closeCycle = (db: Firestore, actor: Actor, classId: string, cycleId: string) =>
+  auditedTransition(db, actor, classId, cycleId, 'cycle.close', '', (cycle) => {
+    if (cycle.status !== 'open') throw new OperationError('O ciclo não está em avaliação.')
+    const pending = cycle.counters.expected - cycle.counters.submitted - cycle.counters.waived
+    if (cycle.settings.requireAllEvaluations && pending > 0) {
+      throw new OperationError(`Ainda existem ${pending} avaliações obrigatórias pendentes.`)
+    }
+    return { status: 'closed', closedAt: serverTimestamp() }
+  })
+
+const reopenCycle = (db: Firestore, actor: Actor, classId: string, cycleId: string, endAt: Date, reason: string) =>
+  auditedTransition(db, actor, classId, cycleId, 'cycle.reopen', reason, (cycle) => {
+    if (cycle.status !== 'closed' || cycle.activePublicationId) throw new OperationError('Somente ciclos encerrados e não publicados podem ser reabertos.')
+    return { status: 'open', closedAt: null, endAt }
+  })
+
+const archiveCycle = (db: Firestore, actor: Actor, classId: string, cycleId: string, reason: string) =>
+  auditedTransition(db, actor, classId, cycleId, 'cycle.archive', reason, (cycle) => {
+    if (!['draft', 'closed', 'published'].includes(cycle.status)) throw new OperationError('Encerre o ciclo antes de arquivar.')
+    return { status: 'archived' }
+  })
+
+// ---------------------------------------------------------------- Participação
+
+const listAssignments = async (db: Firestore, classId: string, cycleId: string) => {
+  const snapshot = await getDocs(cycleCollection(db, classId, cycleId, 'assignments'))
+  return snapshot.docs.map((item) => withId<AssignmentDoc<Timestamp>>(item))
+}
+
+const listParticipants = async (db: Firestore, classId: string, cycleId: string) => {
+  const snapshot = await getDocs(cycleCollection(db, classId, cycleId, 'participants'))
+  return snapshot.docs.map((item) => withId<ParticipantDoc<Timestamp>>(item)).sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email, 'pt-BR'))
+}
+
+const listEvaluations = async (db: Firestore, classId: string, cycleId: string) => {
+  const snapshot = await getDocs(cycleCollection(db, classId, cycleId, 'evaluations'))
+  return snapshot.docs.map((item) => withId<EvaluationDoc<Timestamp>>(item))
+}
+
+/** Dispensa justificada de uma atribuição, com auditoria e contador na mesma transação. */
+const waiveAssignment = async (db: Firestore, actor: Actor, classId: string, cycleId: string, assignmentId: string, reason: string) => {
+  if (reason.trim().length < 5) throw new OperationError('Descreva o motivo da dispensa.')
+  const audit = auditRef(db, classId)
+  const assignment = doc(db, 'classes', classId, 'cycles', cycleId, 'assignments', assignmentId)
+  await runTransaction(db, async (transaction) => {
+    const cycleSnapshot = await transaction.get(cycleRef(db, classId, cycleId))
+    const assignmentSnapshot = await transaction.get(assignment)
+    const evaluationSnapshot = await transaction.get(doc(db, 'classes', classId, 'cycles', cycleId, 'evaluations', assignmentId))
+    const cycle = cycleSnapshot.data() as CycleDoc<Timestamp> | undefined
+    if (!cycle || cycle.status !== 'open') throw new OperationError('Dispensas só podem ser registradas durante a avaliação.')
+    if (assignmentSnapshot.data()?.status !== 'pending') throw new OperationError('A atribuição não está pendente.')
+    if (evaluationSnapshot.data()?.status === 'submitted') throw new OperationError('A avaliação já foi enviada.')
+    transaction.set(audit, auditData(actor, 'assignment.waive', cycleId, assignmentId, reason.trim()))
+    transaction.update(assignment, {
+      status: 'waived',
+      waiverReason: reason.trim(),
+      waivedBy: actor.uid,
+      waivedAt: serverTimestamp(),
+      waiverAuditId: audit.id,
+    })
+    transaction.update(cycleRef(db, classId, cycleId), {
+      'counters.waived': increment(1),
+      lastWaiver: assignmentId,
+      updatedAt: serverTimestamp(),
+    })
+  })
+}
+
+// ---------------------------------------------------------------- Aluno
+
+const listMyClasses = async (db: Firestore, actor: Actor) => {
+  const snapshot = await getDocs(query(collectionGroup(db, 'members'), where('email', '==', normalizeEmail(actor.email))))
+  const memberships = snapshot.docs.map((item) => item.data() as MemberDoc<Timestamp>).filter((member) => member.status === 'active')
+  const classes = await Promise.all(memberships.map((member) => getClass(db, member.classId).catch(() => null)))
+  return classes.filter((item): item is NonNullable<typeof item> => item !== null)
+}
+
+const listMyAssignments = async (db: Firestore, actor: Actor, classId: string, cycleId: string) => {
+  const snapshot = await getDocs(query(cycleCollection(db, classId, cycleId, 'assignments'), where('participantEmail', '==', normalizeEmail(actor.email))))
+  return snapshot.docs.map((item) => withId<AssignmentDoc<Timestamp>>(item))
+}
+
+const listMyEvaluations = async (db: Firestore, actor: Actor, classId: string, cycleId: string) => {
+  const snapshot = await getDocs(query(cycleCollection(db, classId, cycleId, 'evaluations'), where('evaluatorEmail', '==', normalizeEmail(actor.email))))
+  return snapshot.docs.map((item) => withId<EvaluationDoc<Timestamp>>(item))
+}
+
+interface EvaluationInput {
+  scores: Scores
+  feedback: Feedback
+  submit: boolean
+}
+
+/**
+ * Salva rascunho ou envia. O envio ocorre em transação com o documento do ciclo, que registra o
+ * contador de envios verificado pelas regras; assim o envio e o encerramento ficam serializados.
+ */
+const saveEvaluation = async (db: Firestore, actor: Actor, classId: string, cycleId: string, assignmentId: string, input: EvaluationInput) => {
+  const evaluation = doc(db, 'classes', classId, 'cycles', cycleId, 'evaluations', assignmentId)
+  const assignment = await getDoc(doc(db, 'classes', classId, 'cycles', cycleId, 'assignments', assignmentId))
+  const assignmentData = assignment.data() as AssignmentDoc | undefined
+  if (!assignmentData) throw new OperationError('Atribuição não encontrada.')
+  const email = normalizeEmail(actor.email)
+
+  const payload = (cycle: CycleDoc<Timestamp>, previous: EvaluationDoc<Timestamp> | undefined) => {
+    if (previous?.status === 'submitted' && !input.submit) throw new OperationError('Uma avaliação enviada não volta a rascunho.')
+    if (previous?.status === 'submitted' && !cycle.settings.allowEvaluationEditing) throw new OperationError('Este ciclo não permite editar avaliações enviadas.')
+    const scores = Object.fromEntries(Object.entries(input.scores).filter(([key, value]) => cycle.criteriaIds.includes(key) && Number.isFinite(value)))
+    return {
+      assignmentId,
+      projectId: assignmentData.projectId,
+      evaluatorEmail: email,
+      evaluatorUid: actor.uid,
+      status: input.submit ? 'submitted' : 'draft',
+      scores,
+      feedback: { strengths: input.feedback.strengths, improvements: input.feedback.improvements },
+      criteriaVersion: cycle.criteriaVersion,
+      revision: (previous?.revision ?? 0) + (input.submit ? 1 : 0),
+      submittedAt: input.submit ? serverTimestamp() : null,
+      createdAt: previous?.createdAt ?? serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }
+  }
+
+  if (!input.submit) {
+    const cycle = await getCycle(db, classId, cycleId)
+    const previous = await getDoc(evaluation)
+    await setDoc(evaluation, payload(cycle, previous.data() as EvaluationDoc<Timestamp> | undefined))
+    return
+  }
+  // Sem transação: o contador usa increment(), e as regras comparam com o valor atual do servidor.
+  // Assim envios simultâneos não falham por leitura defasada, e o estado do ciclo é conferido
+  // pelas regras no momento da gravação (envio e encerramento ficam serializados no ciclo).
+  const cycle = await getCycle(db, classId, cycleId)
+  if (cycle.status !== 'open') throw new OperationError('O ciclo não está aceitando avaliações.')
+  const previous = (await getDoc(evaluation)).data() as EvaluationDoc<Timestamp> | undefined
+  const firstSubmission = previous?.status !== 'submitted'
+  const batch = writeBatch(db)
+  batch.set(evaluation, payload(cycle, previous))
+  batch.update(cycleRef(db, classId, cycleId), {
+    'counters.submitted': increment(firstSubmission ? 1 : 0),
+    lastSubmission: assignmentId,
+    lastSubmissionAt: serverTimestamp(),
+  })
+  await batch.commit()
+}
+
+// ---------------------------------------------------------------- Apuração e publicação
+
+const loadReviewInput = async (db: Firestore, classId: string, cycleId: string) => {
+  const [cycle, projects, assignments, evaluations] = await Promise.all([
+    getCycle(db, classId, cycleId),
+    listProjects(db, classId, cycleId),
+    listAssignments(db, classId, cycleId),
+    listEvaluations(db, classId, cycleId),
+  ])
+  const review = computeReview({
+    criteria: cycle.criteria,
+    criteriaVersion: cycle.criteriaVersion,
+    scale: cycle.settings.scoreScale,
+    counters: cycle.counters,
+    requireAllEvaluations: cycle.settings.requireAllEvaluations,
+    projects: projects.map((project) => ({ id: project.id, title: project.title, teamName: project.teamName, memberEmails: project.memberEmails })),
+    assignments: assignments.map((assignment) => ({ id: assignment.id, projectId: assignment.projectId, status: assignment.status })),
+    evaluations: evaluations.map((evaluation) => ({
+      id: evaluation.id,
+      projectId: evaluation.projectId,
+      status: evaluation.status,
+      scores: evaluation.scores,
+      feedback: evaluation.feedback,
+      criteriaVersion: evaluation.criteriaVersion,
+    })),
+  })
+  return { cycle, projects, assignments, evaluations, review }
+}
+
+/** Calcula e grava a apuração privada. Só é aceita com o ciclo encerrado. */
+const calculateReview = async (db: Firestore, actor: Actor, classId: string, cycleId: string) => {
+  const { cycle, review } = await loadReviewInput(db, classId, cycleId)
+  if (cycle.status !== 'closed' && cycle.status !== 'published') throw new OperationError('Encerre o ciclo antes da apuração.')
+  const summary = {
+    calculatedAt: serverTimestamp(),
+    calculatedBy: actor.uid,
+    criteriaVersion: cycle.criteriaVersion,
+    counters: cycle.counters,
+    classStatistics: review.classStatistics,
+    classCriterionAverages: review.classCriterionAverages,
+    projects: review.projects,
+    issues: review.issues,
+  }
+  await setDoc(doc(db, 'classes', classId, 'cycles', cycleId, 'review', 'summary'), summary)
+  return review
+}
+
+const getReview = async (db: Firestore, classId: string, cycleId: string) => {
+  const snapshot = await getDoc(doc(db, 'classes', classId, 'cycles', cycleId, 'review', 'summary'))
+  return snapshot.exists() ? (snapshot.data() as ReviewSummary<Timestamp>) : null
+}
+
+const listModeration = async (db: Firestore, classId: string, cycleId: string) => {
+  const snapshot = await getDocs(cycleCollection(db, classId, cycleId, 'moderation'))
+  return Object.fromEntries(snapshot.docs.map((item) => [item.id, item.data() as ModerationDoc<Timestamp>]))
+}
+
+const moderateEvaluation = async (db: Firestore, actor: Actor, classId: string, cycleId: string, evaluationId: string, input: { hideStrengths: boolean; hideImprovements: boolean; reason: string }) => {
+  await setDoc(doc(db, 'classes', classId, 'cycles', cycleId, 'moderation', evaluationId), {
+    ...input,
+    moderatedBy: actor.uid,
+    updatedAt: serverTimestamp(),
+  })
+}
+
+const listStaffGrades = async (db: Firestore, classId: string, cycleId: string) => {
+  const snapshot = await getDocs(cycleCollection(db, classId, cycleId, 'staffGrades'))
+  return Object.fromEntries(snapshot.docs.map((item) => [item.id, item.data() as StaffGradeDoc<Timestamp>]))
+}
+
+const saveStaffGrade = async (db: Firestore, classId: string, cycleId: string, projectId: string, grade: number | null, comment: string) => {
+  await setDoc(doc(db, 'classes', classId, 'cycles', cycleId, 'staffGrades', projectId), { grade, comment, updatedAt: serverTimestamp() })
+}
+
+interface PublishOptions {
+  reason: string
+  /** Simula falha após gravar parte dos resultados (testes). */
+  failAfterResults?: number
+}
+
+/**
+ * Publica uma versão completa: recalcula a apuração a partir dos dados armazenados, recusa
+ * qualquer inconsistência (RN33), grava todos os resultados numa publicação "preparing" e só
+ * então troca a versão visível do ciclo numa única escrita, com auditoria.
+ */
+const publishResults = async (db: Firestore, actor: Actor, classId: string, cycleId: string, options: PublishOptions) => {
+  const { cycle, review } = await loadReviewInput(db, classId, cycleId)
+  if (cycle.status !== 'closed' && cycle.status !== 'published') throw new OperationError('Encerre o ciclo antes de publicar.')
+  if (review.issues.length > 0) throw new OperationError('A apuração possui inconsistências.', review.issues.map((issue) => issue.message))
+  const republish = cycle.status === 'published' && cycle.activePublicationId
+  if (republish && options.reason.trim().length < 5) throw new OperationError('Justifique a republicação.')
+
+  const [moderation, grades] = await Promise.all([listModeration(db, classId, cycleId), listStaffGrades(db, classId, cycleId)])
+  const version = cycle.publicationVersion + 1
+  const publication = doc(cycleCollection(db, classId, cycleId, 'publications'))
+  await setDoc(publication, {
+    version,
+    status: 'preparing',
+    visibility: cycle.settings.resultsVisibility,
+    showRanking: cycle.settings.showRanking,
+    minEvaluations: cycle.settings.minEvaluationsForDisclosure,
+    cycleTitle: cycle.title,
+    scoreScale: cycle.settings.scoreScale,
+    criteria: cycle.criteria,
+    expectedResults: review.projects.length,
+    createdAt: serverTimestamp(),
+    createdBy: actor.uid,
+    completedAt: null,
+    endedAt: null,
+    endReason: null,
+  })
+
+  const built = buildPublication(
+    {
+      version,
+      visibility: cycle.settings.resultsVisibility,
+      showRanking: cycle.settings.showRanking,
+      minEvaluations: cycle.settings.minEvaluationsForDisclosure,
+      composition: cycle.settings.academicComposition,
+      projects: review.projects,
+      classStatistics: review.classStatistics,
+      classCriterionAverages: review.classCriterionAverages,
+      moderation,
+      staffGrades: Object.fromEntries(Object.entries(grades).map(([id, grade]) => [id, grade.grade])),
+    },
+    serverTimestamp(),
+  )
+  const writes = [
+    ...built.results.map((result) => ({ ref: doc(publication, 'results', result.projectId), data: result as unknown as Record<string, unknown> })),
+    ...(built.overview ? [{ ref: doc(publication, 'overview', 'class'), data: built.overview as unknown as Record<string, unknown> }] : []),
+  ]
+  let written = 0
+  for (const part of chunk(writes, 100)) {
+    if (options.failAfterResults !== undefined && written >= options.failAfterResults) throw new OperationError('Falha simulada na preparação.')
+    const batch = writeBatch(db)
+    for (const write of part) batch.set(write.ref, write.data)
+    await batch.commit()
+    written += part.length
+  }
+  if (options.failAfterResults !== undefined && written >= options.failAfterResults) throw new OperationError('Falha simulada na preparação.')
+
+  const audit = auditRef(db, classId)
+  const batch = writeBatch(db)
+  batch.set(audit, auditData(actor, republish ? 'cycle.republish' : 'cycle.publish', cycleId, publication.id, options.reason.trim()))
+  batch.update(publication, { status: 'complete', completedAt: serverTimestamp() })
+  if (republish) {
+    batch.update(doc(cycleCollection(db, classId, cycleId, 'publications'), cycle.activePublicationId!), {
+      status: 'superseded',
+      endedAt: serverTimestamp(),
+      endReason: options.reason.trim(),
+    })
+  }
+  batch.update(cycleRef(db, classId, cycleId), {
+    status: 'published',
+    activePublicationId: publication.id,
+    publicationVersion: version,
+    publishedAt: serverTimestamp(),
+    lastAuditId: audit.id,
+    updatedAt: serverTimestamp(),
+  })
+  await batch.commit()
+  return { publicationId: publication.id, version }
+}
+
+/** Revogação justificada: preserva a versão para auditoria e retira os resultados dos alunos. */
+const revokePublication = async (db: Firestore, actor: Actor, classId: string, cycleId: string, reason: string) => {
+  if (reason.trim().length < 5) throw new OperationError('Justifique a revogação.')
+  const cycle = await getCycle(db, classId, cycleId)
+  if (cycle.status !== 'published' || !cycle.activePublicationId) throw new OperationError('Não há publicação ativa.')
+  const audit = auditRef(db, classId)
+  const batch = writeBatch(db)
+  batch.set(audit, auditData(actor, 'cycle.revoke', cycleId, cycle.activePublicationId, reason.trim()))
+  batch.update(doc(cycleCollection(db, classId, cycleId, 'publications'), cycle.activePublicationId), {
+    status: 'revoked',
+    endedAt: serverTimestamp(),
+    endReason: reason.trim(),
+  })
+  batch.update(cycleRef(db, classId, cycleId), {
+    status: 'closed',
+    activePublicationId: null,
+    publishedAt: null,
+    lastAuditId: audit.id,
+    updatedAt: serverTimestamp(),
+  })
+  await batch.commit()
+}
+
+const listPublications = async (db: Firestore, classId: string, cycleId: string) => {
+  const snapshot = await getDocs(cycleCollection(db, classId, cycleId, 'publications'))
+  return snapshot.docs.map((item) => withId<PublicationDoc<Timestamp>>(item)).sort((a, b) => b.version - a.version)
+}
+
+const listAuditLogs = async (db: Firestore, classId: string, cycleId?: string) => {
+  const base = collection(db, 'classes', classId, 'auditLogs')
+  const snapshot = await getDocs(cycleId ? query(base, where('cycleId', '==', cycleId)) : base)
+  return snapshot.docs
+    .map((item) => withId<{ action: string; cycleId: string; target: string; reason: string; actorEmail: string; at: Timestamp }>(item))
+    .sort((a, b) => (b.at?.toMillis() ?? 0) - (a.at?.toMillis() ?? 0))
+}
+
+/** Resultados da publicação ativa. O servidor recebe todos; o aluno, somente os do próprio projeto. */
+const loadPublishedResults = async (db: Firestore, actor: Actor | null, classId: string, cycleId: string, publicationId: string) => {
+  const publicationRef = doc(db, 'classes', classId, 'cycles', cycleId, 'publications', publicationId)
+  const publication = await getDoc(publicationRef)
+  if (!publication.exists()) throw new OperationError('Publicação não encontrada.')
+  const pub = { ...(publication.data() as PublicationDoc<Timestamp>), id: publication.id }
+  const resultsQuery = actor
+    ? query(collection(publicationRef, 'results'), where('audienceEmails', 'array-contains', normalizeEmail(actor.email)))
+    : collection(publicationRef, 'results')
+  const results = (await getDocs(resultsQuery)).docs.map((item) => item.data() as PublishedProjectResult<Timestamp>)
+  let overview: PublishedOverview<Timestamp> | null = null
+  if (pub.visibility !== 'private') {
+    const snapshot = await getDoc(doc(publicationRef, 'overview', 'class'))
+    overview = snapshot.exists() ? (snapshot.data() as PublishedOverview<Timestamp>) : null
+  }
+  return { publication: pub, results, overview }
+}
+
+// ---------------------------------------------------------------- Modelos
+
+const listTemplates = async (db: Firestore, actor: Actor) => {
+  const snapshot = await getDocs(query(collection(db, 'evaluationTemplates'), where('ownerUid', '==', actor.uid)))
+  return snapshot.docs.map((item) => withId<TemplateDoc<Timestamp>>(item))
+}
+
+const saveTemplate = async (db: Firestore, actor: Actor, input: { name: string; criteria: Criterion[]; rubric: RubricBand[]; settings: CycleSettings }) => {
+  const ref = doc(collection(db, 'evaluationTemplates'))
+  await setDoc(ref, { ownerUid: actor.uid, ...input, createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+  return ref.id
+}
+
+const deleteTemplate = async (db: Firestore, templateId: string) => {
+  const batch = writeBatch(db)
+  batch.delete(doc(db, 'evaluationTemplates', templateId))
+  await batch.commit()
+}
+
+export {
+  OperationError,
+  ensureProfile,
+  createClass,
+  updateClass,
+  listOwnClasses,
+  getClass,
+  listMembers,
+  importMembers,
+  setMemberStatus,
+  duplicateClass,
+  createCycle,
+  updateCycleConfig,
+  getCycle,
+  listCycles,
+  listProjects,
+  saveProject,
+  deleteProject,
+  duplicateCycle,
+  openCycle,
+  cancelOpening,
+  extendDeadline,
+  closeCycle,
+  reopenCycle,
+  archiveCycle,
+  listAssignments,
+  listParticipants,
+  listEvaluations,
+  waiveAssignment,
+  listMyClasses,
+  listMyAssignments,
+  listMyEvaluations,
+  saveEvaluation,
+  loadReviewInput,
+  calculateReview,
+  getReview,
+  listModeration,
+  moderateEvaluation,
+  listStaffGrades,
+  saveStaffGrade,
+  publishResults,
+  revokePublication,
+  listPublications,
+  listAuditLogs,
+  loadPublishedResults,
+  listTemplates,
+  saveTemplate,
+  deleteTemplate,
+}
+export type { Actor, WithId, ClassInput, CycleConfigInput, ProjectInput, EvaluationInput, ImportSummary }

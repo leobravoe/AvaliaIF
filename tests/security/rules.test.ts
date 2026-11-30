@@ -1,0 +1,552 @@
+import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebase/rules-unit-testing'
+import {
+  collection,
+  collectionGroup,
+  doc,
+  getDoc,
+  getDocs,
+  increment,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { assignmentIdFor } from '@avaliaif/shared'
+import {
+  OperationError,
+  calculateReview,
+  closeCycle,
+  createClass,
+  extendDeadline,
+  getCycle,
+  importMembers,
+  listAssignments,
+  listEvaluations,
+  listMyAssignments,
+  listMyClasses,
+  listMyEvaluations,
+  listParticipants,
+  loadPublishedResults,
+  openCycle,
+  publishResults,
+  reopenCycle,
+  revokePublication,
+  saveEvaluation,
+  updateCycleConfig,
+  waiveAssignment,
+  moderateEvaluation,
+  ensureProfile,
+} from '../../frontend/src/services/operations.ts'
+import { type Person, fullScores, hour, person, seedClass, setupEnvironment, studentEmail, teams } from './helpers.ts'
+
+let env: RulesTestEnvironment
+let staff: Person
+let otherStaff: Person
+
+const student = (n: number) => person(env, `s${n}`, studentEmail(n))
+const feedback = { strengths: 'Bom trabalho', improvements: 'Melhorar testes' }
+
+beforeAll(async () => {
+  env = await setupEnvironment()
+})
+
+afterAll(async () => {
+  await env.cleanup()
+})
+
+beforeEach(async () => {
+  await env.clearFirestore()
+  staff = person(env, 'staff1', 'prof@ifsc.edu.br')
+  otherStaff = person(env, 'staff2', 'outra@ifsc.edu.br')
+})
+
+/** Envio montado manualmente, sem as verificações da interface. */
+const rawSubmit = (s: Person, classId: string, cycleId: string, id: string, revision: number) => {
+  const batch = writeBatch(s.db)
+  batch.set(doc(s.db, 'classes', classId, 'cycles', cycleId, 'evaluations', id), {
+    assignmentId: id, projectId: id.split('__')[0], evaluatorEmail: s.email, evaluatorUid: s.uid, status: 'submitted',
+    scores: fullScores(9), feedback, criteriaVersion: 1, revision, submittedAt: serverTimestamp(),
+    createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+  })
+  batch.update(doc(s.db, 'classes', classId, 'cycles', cycleId), {
+    'counters.submitted': increment(1), lastSubmission: id, lastSubmissionAt: serverTimestamp(),
+  })
+  return batch.commit()
+}
+
+/** Envia todas as avaliações de um aluno. */
+const submitAll = async (n: number, classId: string, cycleId: string, value = 8) => {
+  const s = student(n)
+  for (const assignment of await listMyAssignments(s.db, s, classId, cycleId)) {
+    if (assignment.status === 'pending') {
+      await saveEvaluation(s.db, s, classId, cycleId, assignment.id, { scores: fullScores(value), feedback, submit: true })
+    }
+  }
+}
+
+describe('identidade e perfis', () => {
+  it('servidor e aluno institucionais criam o próprio perfil com o papel do domínio', async () => {
+    await assertSucceeds(ensureProfile(staff.db, { uid: staff.uid, email: staff.email, emailVerified: true, displayName: 'Prof' }))
+    const s = student(1)
+    await assertSucceeds(ensureProfile(s.db, { uid: s.uid, email: s.email, emailVerified: true, displayName: 'Aluno' }))
+    await assertFails(setDoc(doc(s.db, 'users', s.uid), {
+      email: s.email, role: 'staff', displayName: '', createdAt: serverTimestamp(), lastLoginAt: serverTimestamp(),
+    }))
+    await assertFails(setDoc(doc(s.db, 'users', 'outro'), {
+      email: s.email, role: 'student', displayName: '', createdAt: serverTimestamp(), lastLoginAt: serverTimestamp(),
+    }))
+  })
+
+  it('nega domínio externo, domínio semelhante, e-mail não verificado e outro provedor', async () => {
+    const input = { name: 'X', campus: '', course: '', subject: '', year: 2026, semester: '', description: '' }
+    const outsiders = [
+      person(env, 'g', 'prof@gmail.com'),
+      person(env, 'e1', 'prof@ifsc.edu.br.evil.com'),
+      person(env, 'e2', 'prof@xifsc.edu.br'),
+      person(env, 'e3', 'prof@ifsc-edu.br'),
+      person(env, 'u', 'prof@ifsc.edu.br', { email_verified: false }),
+      person(env, 'p', 'prof@ifsc.edu.br', { firebase: { sign_in_provider: 'password', identities: {} } }),
+    ]
+    for (const outsider of outsiders) {
+      await assertFails(createClass(outsider.db, outsider, input))
+      await assertFails(setDoc(doc(outsider.db, 'users', outsider.uid), {
+        email: outsider.email, role: 'staff', displayName: '', createdAt: serverTimestamp(), lastLoginAt: serverTimestamp(),
+      }))
+    }
+    await assertFails(createClass(student(1).db, student(1), input))
+    await assertFails(getDocs(collection(env.unauthenticatedContext().firestore() as never, 'classes')))
+  })
+})
+
+describe('isolamento de turmas', () => {
+  it('servidor acessa apenas as próprias turmas, inclusive por ID direto', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    await assertSucceeds(getDoc(doc(staff.db, 'classes', classId)))
+    await assertFails(getDoc(doc(otherStaff.db, 'classes', classId)))
+    await assertFails(getDoc(doc(otherStaff.db, 'classes', classId, 'cycles', cycleId)))
+    await assertFails(getDocs(collection(otherStaff.db, 'classes', classId, 'members')))
+    await assertFails(getDocs(collection(otherStaff.db, 'classes')))
+    await assertSucceeds(getDocs(query(collection(otherStaff.db, 'classes'), where('ownerUid', '==', otherStaff.uid))))
+    await assertFails(updateDoc(doc(otherStaff.db, 'classes', classId), { name: 'Invadida', updatedAt: serverTimestamp() }))
+  })
+
+  it('aluno acessa somente turmas com matrícula ativa', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const enrolled = student(1)
+    const outsider = person(env, 'fora', 'fora@aluno.ifsc.edu.br')
+    expect((await listMyClasses(enrolled.db, enrolled)).map((item) => item.id)).toEqual([classId])
+    expect(await listMyClasses(outsider.db, outsider)).toEqual([])
+    await assertFails(getDoc(doc(outsider.db, 'classes', classId)))
+    await assertFails(getDoc(doc(outsider.db, 'classes', classId, 'cycles', cycleId)))
+    await assertFails(getDocs(collectionGroup(enrolled.db, 'members')))
+    await assertFails(getDoc(doc(enrolled.db, 'classes', classId, 'members', studentEmail(2))))
+    // Matrícula removida perde o acesso.
+    await updateDoc(doc(staff.db, 'classes', classId, 'members', studentEmail(1)), { status: 'removed', updatedAt: serverTimestamp() })
+    await assertFails(getDoc(doc(enrolled.db, 'classes', classId)))
+  })
+
+  it('aluno não vê ciclos em rascunho nem altera turmas', async () => {
+    const { classId, cycleId } = await seedClass(staff, { open: false })
+    const s = student(1)
+    await assertFails(getDoc(doc(s.db, 'classes', classId, 'cycles', cycleId)))
+    await assertFails(getDocs(collection(s.db, 'classes', classId, 'cycles', cycleId, 'projects')))
+    await assertFails(updateDoc(doc(s.db, 'classes', classId), { name: 'x', updatedAt: serverTimestamp() }))
+    await assertFails(setDoc(doc(s.db, 'classes', classId, 'members', 'novo@aluno.ifsc.edu.br'), {
+      classId, email: 'novo@aluno.ifsc.edu.br', name: '', studentNumber: '', status: 'active', addedAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }))
+  })
+})
+
+describe('turmas e matrículas', () => {
+  it('reimportar a lista preserva vínculos e evita duplicatas', async () => {
+    const { classId } = await seedClass(staff, { open: false })
+    const before = await getDoc(doc(staff.db, 'classes', classId, 'members', studentEmail(1)))
+    const summary = await importMembers(staff.db, classId, teams.flat().map((email, i) => ({ email, name: `Aluno ${i + 1}`, studentNumber: String(1000 + i) })))
+    expect(summary.added).toEqual([])
+    expect(summary.unchanged).toHaveLength(30)
+    const after = await getDoc(doc(staff.db, 'classes', classId, 'members', studentEmail(1)))
+    expect(after.data()!.addedAt.toMillis()).toBe(before.data()!.addedAt.toMillis())
+    expect((await getDocs(collection(staff.db, 'classes', classId, 'members'))).size).toBe(30)
+  })
+
+  it('rejeita matrícula com domínio externo', async () => {
+    const { classId } = await seedClass(staff, { open: false })
+    await assertFails(importMembers(staff.db, classId, [{ email: 'x@gmail.com', name: '', studentNumber: '' }]))
+  })
+})
+
+describe('abertura do ciclo e atribuições', () => {
+  it('gera exatamente 120 atribuições e fixa o retrato dos participantes', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const cycle = await getCycle(staff.db, classId, cycleId)
+    expect(cycle.status).toBe('open')
+    expect(cycle.counters).toEqual({ expected: 120, submitted: 0, waived: 0 })
+    expect(await listAssignments(staff.db, classId, cycleId)).toHaveLength(120)
+    // Alteração da turma não modifica o ciclo aberto.
+    await importMembers(staff.db, classId, [{ email: 'tardio@aluno.ifsc.edu.br', name: 'Tardio', studentNumber: '' }])
+    expect(await listParticipants(staff.db, classId, cycleId)).toHaveLength(30)
+    expect(await listAssignments(staff.db, classId, cycleId)).toHaveLength(120)
+  })
+
+  it('repetir uma abertura interrompida não duplica atribuições', async () => {
+    const { classId, cycleId } = await seedClass(staff, { open: false })
+    // Dois lotes de 40 gravados (participantes e parte das atribuições), depois interrupção.
+    await expect(openCycle(staff.db, staff, classId, cycleId, { batchSize: 40, stopAfterBatches: 2 })).rejects.toThrow(OperationError)
+    expect((await getCycle(staff.db, classId, cycleId)).status).toBe('opening')
+    expect((await listAssignments(staff.db, classId, cycleId)).length).toBe(50)
+    await expect(openCycle(staff.db, staff, classId, cycleId)).resolves.toMatchObject({ assignments: 120 })
+    await expect(openCycle(staff.db, staff, classId, cycleId)).rejects.toThrow('já foi aberto')
+    expect(await listAssignments(staff.db, classId, cycleId)).toHaveLength(120)
+  })
+
+  it('bloqueia critérios, projetos e configurações após a abertura', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const cycleRef = doc(staff.db, 'classes', classId, 'cycles', cycleId)
+    await assertFails(updateDoc(cycleRef, { 'criteria': [], updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(cycleRef, { 'settings.allowSelfEvaluation': true, updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(cycleRef, { 'criteriaMax.qualidade': 100, updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId, 'projects', 'p1'), { title: 'Novo', updatedAt: serverTimestamp() }))
+    await expect(updateCycleConfig(staff.db, classId, cycleId, {} as never)).rejects.toThrow('bloqueada')
+  })
+
+  it('aluno não altera obrigações, contadores ou estado do ciclo', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const s = student(7)
+    const own = assignmentIdFor('p1', studentEmail(7))
+    const cycleRef = doc(s.db, 'classes', classId, 'cycles', cycleId)
+    await assertFails(updateDoc(doc(s.db, 'classes', classId, 'cycles', cycleId, 'assignments', own), { status: 'waived' }))
+    await assertFails(setDoc(doc(s.db, 'classes', classId, 'cycles', cycleId, 'assignments', 'p2__' + studentEmail(7)), {
+      participantEmail: studentEmail(7), participantName: '', projectId: 'p2', status: 'pending', required: true,
+      waiverReason: null, waivedBy: null, waivedAt: null, waiverAuditId: null, createdAt: serverTimestamp(),
+    }))
+    await assertFails(updateDoc(cycleRef, { 'counters.submitted': 5 }))
+    await assertFails(updateDoc(cycleRef, { 'counters.expected': 1 }))
+    await assertFails(updateDoc(cycleRef, { status: 'closed' }))
+    await assertFails(updateDoc(cycleRef, { 'counters.submitted': 1, lastSubmission: own, lastSubmissionAt: serverTimestamp() }))
+    // Reenvio contado duas vezes é recusado.
+    await saveEvaluation(s.db, s, classId, cycleId, own, { scores: fullScores(), feedback, submit: true })
+    await assertFails(rawSubmit(s, classId, cycleId, own, 2))
+    expect((await getCycle(staff.db, classId, cycleId)).counters.submitted).toBe(1)
+    expect((await listMyAssignments(s.db, s, classId, cycleId)).map((item) => item.projectId).sort()).toEqual(['p1', 'p3', 'p4', 'p5'])
+    await assertFails(getDocs(collection(s.db, 'classes', classId, 'cycles', cycleId, 'assignments')))
+    await assertFails(getDocs(collection(s.db, 'classes', classId, 'cycles', cycleId, 'participants')))
+  })
+})
+
+describe('avaliações', () => {
+  it('rascunho não conta e dois envios contam uma vez', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const s = student(7)
+    const id = assignmentIdFor('p1', s.email)
+    await saveEvaluation(s.db, s, classId, cycleId, id, { scores: { qualidade: 7 }, feedback, submit: false })
+    expect((await getCycle(staff.db, classId, cycleId)).counters.submitted).toBe(0)
+    await saveEvaluation(s.db, s, classId, cycleId, id, { scores: fullScores(8), feedback, submit: true })
+    await saveEvaluation(s.db, s, classId, cycleId, id, { scores: fullScores(9), feedback, submit: true })
+    const cycle = await getCycle(staff.db, classId, cycleId)
+    expect(cycle.counters.submitted).toBe(1)
+    const evaluation = (await listMyEvaluations(s.db, s, classId, cycleId))[0]!
+    expect(evaluation.revision).toBe(2)
+    expect(evaluation.scores.qualidade).toBe(9)
+    await expect(saveEvaluation(s.db, s, classId, cycleId, id, { scores: fullScores(9), feedback, submit: false })).rejects.toThrow()
+  })
+
+  it('rejeita notas inválidas, campos extras e envios incompletos', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const s = student(7)
+    const id = assignmentIdFor('p1', s.email)
+    const attempt = (scores: Record<string, unknown>, submit = true) =>
+      saveEvaluation(s.db, s, classId, cycleId, id, { scores: scores as never, feedback, submit })
+    await assertFails(attempt({ ...fullScores(8), qualidade: 11 }))
+    await assertFails(attempt({ ...fullScores(8), qualidade: -1 }))
+    await assertFails(attempt({ ...fullScores(8), qualidade: '9' }))
+    await assertFails(attempt({ criatividade: 8 }))
+    const ref = doc(s.db, 'classes', classId, 'cycles', cycleId, 'evaluations', id)
+    await assertFails(setDoc(ref, {
+      assignmentId: id, projectId: 'p1', evaluatorEmail: s.email, evaluatorUid: s.uid, status: 'draft', scores: {},
+      feedback, criteriaVersion: 1, revision: 0, submittedAt: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      weightedScore: 10,
+    }))
+    await assertFails(setDoc(ref, {
+      assignmentId: id, projectId: 'p1', evaluatorEmail: s.email, evaluatorUid: s.uid, status: 'draft', scores: { inventado: 5 },
+      feedback, criteriaVersion: 1, revision: 0, submittedAt: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }))
+    // Envio sem atualizar o contador do ciclo é recusado.
+    await assertFails(setDoc(ref, {
+      assignmentId: id, projectId: 'p1', evaluatorEmail: s.email, evaluatorUid: s.uid, status: 'submitted', scores: fullScores(8),
+      feedback, criteriaVersion: 1, revision: 1, submittedAt: serverTimestamp(), createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }))
+    // Outro avaliador declarado.
+    await assertFails(setDoc(ref, {
+      assignmentId: id, projectId: 'p1', evaluatorEmail: studentEmail(8), evaluatorUid: s.uid, status: 'draft', scores: {},
+      feedback, criteriaVersion: 1, revision: 0, submittedAt: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }))
+  })
+
+  it('rejeita o próprio projeto e atribuições de outros alunos', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const s = student(1)
+    await assertFails(saveEvaluation(s.db, s, classId, cycleId, assignmentIdFor('p1', s.email), { scores: fullScores(), feedback, submit: false }))
+    await assertFails(saveEvaluation(s.db, s, classId, cycleId, assignmentIdFor('p2', studentEmail(2)), { scores: fullScores(), feedback, submit: false }))
+    const ref = doc(s.db, 'classes', classId, 'cycles', cycleId, 'evaluations', assignmentIdFor('p1', s.email))
+    await assertFails(setDoc(ref, {
+      assignmentId: ref.id, projectId: 'p1', evaluatorEmail: s.email, evaluatorUid: s.uid, status: 'draft', scores: {},
+      feedback, criteriaVersion: 1, revision: 0, submittedAt: null, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }))
+  })
+
+  it('exige comentários quando configurado e respeita a proibição de edição', async () => {
+    const { classId, cycleId } = await seedClass(staff, { settings: { requirePositiveFeedback: true, allowEvaluationEditing: false } })
+    const s = student(7)
+    const id = assignmentIdFor('p1', s.email)
+    await assertFails(saveEvaluation(s.db, s, classId, cycleId, id, { scores: fullScores(), feedback: { strengths: '  ', improvements: '' }, submit: true }))
+    await assertSucceeds(saveEvaluation(s.db, s, classId, cycleId, id, { scores: fullScores(), feedback, submit: true }))
+    await expect(saveEvaluation(s.db, s, classId, cycleId, id, { scores: fullScores(9), feedback, submit: true })).rejects.toThrow()
+  })
+
+  it('aluno não lê avaliações de outros e servidor não altera respostas', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const s = student(7)
+    const id = assignmentIdFor('p1', s.email)
+    await saveEvaluation(s.db, s, classId, cycleId, id, { scores: fullScores(), feedback, submit: true })
+    const other = student(8)
+    await assertFails(getDoc(doc(other.db, 'classes', classId, 'cycles', cycleId, 'evaluations', id)))
+    await assertFails(getDocs(collection(other.db, 'classes', classId, 'cycles', cycleId, 'evaluations')))
+    const author = student(1)
+    await assertFails(getDocs(query(collection(author.db, 'classes', classId, 'cycles', cycleId, 'evaluations'), where('projectId', '==', 'p1'))))
+    await assertFails(updateDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId, 'evaluations', id), { 'scores.qualidade': 1 }))
+  })
+
+  it('rejeita envio fora do prazo e após o encerramento', async () => {
+    const { classId, cycleId } = await seedClass(staff, { settings: { requireAllEvaluations: false } })
+    const s = student(7)
+    await saveEvaluation(s.db, s, classId, cycleId, assignmentIdFor('p1', s.email), { scores: fullScores(), feedback, submit: true })
+    await closeCycle(staff.db, staff, classId, cycleId)
+    await expect(saveEvaluation(s.db, s, classId, cycleId, assignmentIdFor('p1', s.email), { scores: fullScores(9), feedback, submit: true })).rejects.toThrow()
+    // Contornando a interface, as regras recusam o reenvio e o rascunho após o encerramento.
+    await assertFails(rawSubmit(s, classId, cycleId, assignmentIdFor('p1', s.email), 2))
+    await assertFails(rawSubmit(s, classId, cycleId, assignmentIdFor('p3', s.email), 1))
+    await assertFails(saveEvaluation(s.db, s, classId, cycleId, assignmentIdFor('p3', s.email), { scores: fullScores(9), feedback, submit: false }))
+
+    const late = await seedClass(staff, { startAt: new Date(Date.now() - 3 * hour), endAt: new Date(Date.now() + hour) })
+    await env.withSecurityRulesDisabled(async (admin) => {
+      await updateDoc(doc(admin.firestore() as never, 'classes', late.classId, 'cycles', late.cycleId), { endAt: new Date(Date.now() - hour) })
+    })
+    await assertFails(saveEvaluation(s.db, s, late.classId, late.cycleId, assignmentIdFor('p1', s.email), { scores: fullScores(), feedback, submit: false }))
+    // Prorrogação auditada reabre a janela.
+    await extendDeadline(staff.db, staff, late.classId, late.cycleId, new Date(Date.now() + hour), 'Prorrogação combinada com a turma')
+    await assertSucceeds(saveEvaluation(s.db, s, late.classId, late.cycleId, assignmentIdFor('p1', s.email), { scores: fullScores(), feedback, submit: false }))
+  })
+
+  it('rejeita avaliações antes da abertura agendada', async () => {
+    const { classId, cycleId } = await seedClass(staff, { startAt: new Date(Date.now() + hour), endAt: new Date(Date.now() + 5 * hour) })
+    const s = student(7)
+    await assertFails(saveEvaluation(s.db, s, classId, cycleId, assignmentIdFor('p1', s.email), { scores: fullScores(), feedback, submit: false }))
+  })
+})
+
+describe('participação, dispensa e encerramento', () => {
+  it('encerramento exige zero pendências; dispensa exige justificativa e auditoria', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    for (let n = 1; n <= 29; n += 1) await submitAll(n, classId, cycleId)
+    await expect(closeCycle(staff.db, staff, classId, cycleId)).rejects.toThrow('4 avaliações')
+    // Mesmo contornando a interface, as regras recusam o encerramento.
+    const auditRef = doc(collection(staff.db, 'classes', classId, 'auditLogs'))
+    const batch = writeBatch(staff.db)
+    batch.set(auditRef, { action: 'cycle.close', cycleId, target: cycleId, reason: '', actorUid: staff.uid, actorEmail: staff.email, at: serverTimestamp() })
+    batch.update(doc(staff.db, 'classes', classId, 'cycles', cycleId), { status: 'closed', closedAt: serverTimestamp(), lastAuditId: auditRef.id, updatedAt: serverTimestamp() })
+    await assertFails(batch.commit())
+
+    const absent = await listAssignments(staff.db, classId, cycleId)
+    const pending = absent.filter((item) => item.participantEmail === studentEmail(30))
+    expect(pending).toHaveLength(4)
+    await expect(waiveAssignment(staff.db, staff, classId, cycleId, pending[0]!.id, '')).rejects.toThrow()
+    await assertFails(waiveAssignment(student(1).db, student(1), classId, cycleId, pending[0]!.id, 'Tentativa do aluno'))
+    for (const item of pending) await waiveAssignment(staff.db, staff, classId, cycleId, item.id, 'Matrícula cancelada')
+    const cycle = await getCycle(staff.db, classId, cycleId)
+    expect(cycle.counters).toEqual({ expected: 120, submitted: 116, waived: 4 })
+    await assertSucceeds(closeCycle(staff.db, staff, classId, cycleId))
+    expect((await getCycle(staff.db, classId, cycleId)).status).toBe('closed')
+    // Encerrar não publica (RN23).
+    expect((await getCycle(staff.db, classId, cycleId)).activePublicationId).toBeNull()
+  })
+
+  it('não dispensa avaliação já enviada', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const s = student(7)
+    const id = assignmentIdFor('p1', s.email)
+    await saveEvaluation(s.db, s, classId, cycleId, id, { scores: fullScores(), feedback, submit: true })
+    await expect(waiveAssignment(staff.db, staff, classId, cycleId, id, 'Motivo qualquer')).rejects.toThrow('já foi enviada')
+  })
+})
+
+describe('concorrência', () => {
+  it('envios simultâneos mantêm o contador consistente', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    await Promise.all(Array.from({ length: 30 }, (_, i) => {
+      const s = student(i + 1)
+      const project = `p${(Math.floor(i / 6) + 1) % 5 + 1}`
+      return saveEvaluation(s.db, s, classId, cycleId, assignmentIdFor(project, s.email), { scores: fullScores(), feedback, submit: true })
+    }))
+    const cycle = await getCycle(staff.db, classId, cycleId)
+    const submitted = (await listEvaluations(staff.db, classId, cycleId)).filter((item) => item.status === 'submitted')
+    expect(cycle.counters.submitted).toBe(30)
+    expect(submitted).toHaveLength(30)
+  })
+
+  it('submissão simultânea ao encerramento não perde dados', async () => {
+    const { classId, cycleId } = await seedClass(staff, { settings: { requireAllEvaluations: false } })
+    const outcomes: Array<{ id: string; ok: boolean }> = []
+    const submissions = Array.from({ length: 24 }, (_, i) => {
+      const s = student(i + 7)
+      const id = assignmentIdFor('p1', s.email)
+      return saveEvaluation(s.db, s, classId, cycleId, id, { scores: fullScores(), feedback, submit: true })
+        .then(() => outcomes.push({ id, ok: true }), () => outcomes.push({ id, ok: false }))
+    })
+    const closing = new Promise((resolve) => setTimeout(resolve, 15)).then(() => closeCycle(staff.db, staff, classId, cycleId))
+    await Promise.all([...submissions, closing])
+    const cycle = await getCycle(staff.db, classId, cycleId)
+    expect(cycle.status).toBe('closed')
+    const stored = new Map((await listEvaluations(staff.db, classId, cycleId)).map((item) => [item.id, item]))
+    for (const outcome of outcomes) {
+      // Todo envio confirmado está armazenado; todo envio recusado não deixou resíduo enviado.
+      expect(stored.get(outcome.id)?.status === 'submitted').toBe(outcome.ok)
+      if (outcome.ok) expect(stored.get(outcome.id)!.submittedAt!.toMillis()).toBeLessThanOrEqual(cycle.closedAt!.toMillis())
+    }
+    expect(cycle.counters.submitted).toBe(outcomes.filter((item) => item.ok).length)
+    const review = await calculateReview(staff.db, staff, classId, cycleId)
+    expect(review.issues).toEqual([])
+  })
+})
+
+describe('apuração e publicação', () => {
+  const completeCycle = async (settings = {}) => {
+    const ids = await seedClass(staff, { settings })
+    for (let n = 1; n <= 30; n += 1) await submitAll(n, ids.classId, ids.cycleId, 5 + (n % 5))
+    await closeCycle(staff.db, staff, ids.classId, ids.cycleId)
+    return ids
+  }
+
+  it('resultados preliminares e publicações em preparo ficam invisíveis aos alunos', async () => {
+    const { classId, cycleId } = await completeCycle()
+    await calculateReview(staff.db, staff, classId, cycleId)
+    const s = student(1)
+    await assertFails(getDoc(doc(s.db, 'classes', classId, 'cycles', cycleId, 'review', 'summary')))
+    await expect(publishResults(staff.db, staff, classId, cycleId, { reason: '', failAfterResults: 2 })).rejects.toThrow('Falha simulada')
+    const cycle = await getCycle(staff.db, classId, cycleId)
+    expect(cycle.status).toBe('closed')
+    expect(cycle.activePublicationId).toBeNull()
+    const pubs = await getDocs(collection(staff.db, 'classes', classId, 'cycles', cycleId, 'publications'))
+    expect(pubs.docs.map((item) => item.data().status)).toEqual(['preparing'])
+    const partial = pubs.docs[0]!.id
+    await assertFails(getDoc(doc(s.db, 'classes', classId, 'cycles', cycleId, 'publications', partial)))
+    await assertFails(getDocs(query(collection(s.db, 'classes', classId, 'cycles', cycleId, 'publications', partial, 'results'), where('audienceEmails', 'array-contains', s.email))))
+    // A publicação parcial não pode ser ativada sem passar por "complete" com a troca.
+    await assertFails(updateDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId, 'publications', partial), { status: 'complete', completedAt: serverTimestamp() }))
+  })
+
+  it('publica versão completa e o aluno lê apenas o próprio projeto e campos liberados', async () => {
+    const { classId, cycleId } = await completeCycle()
+    const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+    const s = student(1)
+    const mine = await loadPublishedResults(s.db, s, classId, cycleId, publicationId)
+    expect(mine.results.map((item) => item.projectId)).toEqual(['p1'])
+    expect(mine.overview?.classAverage).toBeTypeOf('number')
+    expect(mine.overview?.projects).toEqual([])
+    const serialized = JSON.stringify(mine)
+    expect(serialized).not.toMatch(/evaluator|evaluationId|aluno0[7-9]@/)
+    await assertFails(getDoc(doc(s.db, 'classes', classId, 'cycles', cycleId, 'publications', publicationId, 'results', 'p2')))
+    await assertFails(getDocs(collection(s.db, 'classes', classId, 'cycles', cycleId, 'publications', publicationId, 'results')))
+    // Versão publicada é imutável.
+    await assertFails(updateDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId, 'publications', publicationId, 'results', 'p1'), { withheld: true }))
+    await assertFails(setDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId, 'publications', publicationId, 'results', 'p9'), { projectId: 'p9' }))
+    // Aluno não publica nem lê a apuração.
+    await assertFails(getDocs(collection(s.db, 'classes', classId, 'cycles', cycleId, 'review')))
+  })
+
+  it('modo privado não entrega panorama da turma', async () => {
+    const { classId, cycleId } = await completeCycle({ resultsVisibility: 'private' })
+    const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+    const s = student(1)
+    await assertFails(getDoc(doc(s.db, 'classes', classId, 'cycles', cycleId, 'publications', publicationId, 'overview', 'class')))
+    const mine = await loadPublishedResults(s.db, s, classId, cycleId, publicationId)
+    expect(mine.overview).toBeNull()
+  })
+
+  it('modo compartilhado entrega notas dos projetos, mas não os comentários alheios', async () => {
+    const { classId, cycleId } = await completeCycle({ resultsVisibility: 'shared', showRanking: true })
+    const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+    const s = student(1)
+    const mine = await loadPublishedResults(s.db, s, classId, cycleId, publicationId)
+    expect(mine.overview!.projects).toHaveLength(5)
+    expect(mine.overview!.projects.every((item) => item.rank !== null)).toBe(true)
+    expect(mine.results).toHaveLength(1)
+  })
+
+  it('moderação oculta comentários sem apagar o original', async () => {
+    const { classId, cycleId } = await completeCycle()
+    const target = assignmentIdFor('p1', studentEmail(7))
+    await moderateEvaluation(staff.db, staff, classId, cycleId, target, { hideStrengths: true, hideImprovements: true, reason: 'Conteúdo inadequado' })
+    const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+    const author = student(1)
+    const result = (await loadPublishedResults(author.db, author, classId, cycleId, publicationId)).results[0]!
+    expect(result.strengths).toHaveLength(23)
+    const original = await getDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId, 'evaluations', target))
+    expect(original.data()!.feedback.strengths).toBe('Bom trabalho')
+  })
+
+  it('revogação e republicação preservam versões e trocam a visível de uma vez', async () => {
+    const { classId, cycleId } = await completeCycle()
+    const first = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+    const s = student(1)
+    await assertSucceeds(getDoc(doc(s.db, 'classes', classId, 'cycles', cycleId, 'publications', first.publicationId)))
+    // Reabrir após publicar exige revogar antes.
+    await expect(reopenCycle(staff.db, staff, classId, cycleId, new Date(Date.now() + hour), 'Reabrir')).rejects.toThrow()
+
+    const second = await publishResults(staff.db, staff, classId, cycleId, { reason: 'Correção da moderação' })
+    expect(second.version).toBe(2)
+    await assertFails(getDoc(doc(s.db, 'classes', classId, 'cycles', cycleId, 'publications', first.publicationId)))
+    await assertSucceeds(getDoc(doc(s.db, 'classes', classId, 'cycles', cycleId, 'publications', second.publicationId)))
+
+    await expect(revokePublication(staff.db, staff, classId, cycleId, '')).rejects.toThrow()
+    await revokePublication(staff.db, staff, classId, cycleId, 'Erro identificado na rubrica')
+    await assertFails(getDoc(doc(s.db, 'classes', classId, 'cycles', cycleId, 'publications', second.publicationId)))
+    const pubs = await getDocs(collection(staff.db, 'classes', classId, 'cycles', cycleId, 'publications'))
+    expect(pubs.docs.map((item) => item.data().status).sort()).toEqual(['revoked', 'superseded'])
+    const audit = await getDocs(collection(staff.db, 'classes', classId, 'auditLogs'))
+    expect(audit.docs.map((item) => item.data().action)).toEqual(expect.arrayContaining(['cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.close', 'cycle.open']))
+    await assertFails(updateDoc(doc(staff.db, 'classes', classId, 'auditLogs', audit.docs[0]!.id), { reason: 'apagado' }))
+    // Após revogar, a reabertura auditada é permitida.
+    await assertSucceeds(reopenCycle(staff.db, staff, classId, cycleId, new Date(Date.now() + hour), 'Nova rodada de avaliações'))
+  })
+
+  it('publicação é recusada quando a apuração tem inconsistência', async () => {
+    const { classId, cycleId } = await completeCycle()
+    await env.withSecurityRulesDisabled(async (admin) => {
+      await updateDoc(doc(admin.firestore() as never, 'classes', classId, 'cycles', cycleId), { 'counters.expected': 121 })
+    })
+    await expect(publishResults(staff.db, staff, classId, cycleId, { reason: '' })).rejects.toThrow('inconsistências')
+    expect((await getCycle(staff.db, classId, cycleId)).activePublicationId).toBeNull()
+  })
+})
+
+describe('custos de leitura', () => {
+  it('mede documentos lidos nas telas principais da turma de 30 alunos', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const s = student(7)
+    const classes = await listMyClasses(s.db, s)
+    const cycles = await getDocs(query(collection(s.db, 'classes', classId, 'cycles'), where('status', 'in', ['open', 'closed', 'published', 'archived'])))
+    const assignments = await listMyAssignments(s.db, s, classId, cycleId)
+    const evaluations = await listMyEvaluations(s.db, s, classId, cycleId)
+    const projects = await getDocs(collection(s.db, 'classes', classId, 'cycles', cycleId, 'projects'))
+    // Consultas vazias são cobradas como 1 leitura.
+    const studentReads = 1 + classes.length + cycles.size + assignments.length + Math.max(1, evaluations.length) + projects.size
+    const staffMatrixReads = 1 + (await listParticipants(staff.db, classId, cycleId)).length
+      + (await listAssignments(staff.db, classId, cycleId)).length + Math.max(1, (await listEvaluations(staff.db, classId, cycleId)).length) + 5
+    console.info(`Leituras: painel do aluno ≈ ${studentReads}; matriz de participação ≈ ${staffMatrixReads}`)
+    expect(studentReads).toBeLessThan(20)
+    expect(staffMatrixReads).toBeLessThan(200)
+  })
+})
