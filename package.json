@@ -1,0 +1,27 @@
+{
+  "name": "avaliaif",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "shared",
+    "frontend",
+    "tests"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "npm run dev --workspace frontend",
+    "dev:emulators": "npm run dev:emulators --workspace frontend",
+    "build": "npm run build --workspace frontend",
+    "typecheck": "npm run typecheck --workspace shared && npm run typecheck --workspace frontend && npm run typecheck --workspace tests",
+    "emulators": "firebase emulators:start --project demo-avaliaif --only firestore,auth",
+    "seed": "npm run seed --workspace tests",
+    "test": "npm run test:unit && npm run test:rules",
+    "test:unit": "npm run unit --workspace tests",
+    "test:rules": "firebase emulators:exec --project demo-avaliaif --only firestore,auth \"npm run security --workspace tests\""
+  },
+  "devDependencies": {
+    "firebase-tools": "15.37.0"
+  }
+}

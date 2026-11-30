@@ -1,0 +1,354 @@
+/**
+ * Contratos dos documentos do Firestore. Os formatos de avaliação individual (Evaluation),
+ * apuração privada (ReviewSummary) e resultado divulgado (PublishedProjectResult,
+ * PublishedOverview) ficam separados para que o navegador do aluno nunca receba
+ * identificadores de avaliadores.
+ */
+
+interface TimestampLike {
+  toMillis(): number
+}
+
+type Role = 'staff' | 'student'
+type CycleStatus = 'draft' | 'opening' | 'open' | 'closed' | 'published' | 'archived'
+type ResultsVisibility = 'private' | 'comparative' | 'shared'
+type ClassStatus = 'active' | 'archived'
+
+interface UserProfile<T = TimestampLike> {
+  email: string
+  role: Role
+  displayName: string
+  createdAt: T
+  lastLoginAt: T
+}
+
+interface ClassDoc<T = TimestampLike> {
+  name: string
+  campus: string
+  course: string
+  subject: string
+  year: number
+  semester: string
+  description: string
+  ownerUid: string
+  ownerEmail: string
+  status: ClassStatus
+  createdAt: T
+  updatedAt: T
+}
+
+interface MemberDoc<T = TimestampLike> {
+  classId: string
+  email: string
+  name: string
+  studentNumber: string
+  status: 'active' | 'removed'
+  addedAt: T
+  updatedAt: T
+}
+
+interface Criterion {
+  id: string
+  name: string
+  description: string
+  /** Peso relativo. A soma não precisa ser 100; o cálculo divide pela soma. */
+  weight: number
+  maxScore: number
+}
+
+interface RubricBand {
+  /** Limites em fração da escala (0 a 1). */
+  min: number
+  max: number
+  label: string
+}
+
+interface AcademicComposition {
+  enabled: boolean
+  /** Peso da avaliação entre pares na nota acadêmica, de 0 a 1. */
+  peerWeight: number
+  publishToStudents: boolean
+}
+
+interface CycleSettings {
+  allowSelfEvaluation: boolean
+  allowEvaluationEditing: boolean
+  requireAllEvaluations: boolean
+  allowComments: boolean
+  requirePositiveFeedback: boolean
+  requireImprovementFeedback: boolean
+  anonymousFeedback: boolean
+  resultsVisibility: ResultsVisibility
+  showRanking: boolean
+  publicationMode: 'manual'
+  scoreScale: number
+  minEvaluationsForDisclosure: number
+  academicComposition: AcademicComposition
+}
+
+interface CycleCounters {
+  expected: number
+  submitted: number
+  waived: number
+}
+
+interface CycleDoc<T = TimestampLike> {
+  classId: string
+  title: string
+  description: string
+  status: CycleStatus
+  settings: CycleSettings
+  criteria: Criterion[]
+  /** Derivados de `criteria` para que as regras validem notas sem laços. */
+  criteriaIds: string[]
+  criteriaMax: Record<string, number>
+  criteriaVersion: number
+  rubric: RubricBand[]
+  startAt: T
+  endAt: T
+  counters: CycleCounters
+  lastSubmission: string | null
+  lastSubmissionAt: T | null
+  lastWaiver: string | null
+  lastAuditId: string | null
+  openedAt: T | null
+  closedAt: T | null
+  publishedAt: T | null
+  activePublicationId: string | null
+  publicationVersion: number
+  createdAt: T
+  updatedAt: T
+}
+
+interface ProjectDoc<T = TimestampLike> {
+  title: string
+  description: string
+  teamName: string
+  memberEmails: string[]
+  memberNames: string[]
+  imageUrl: string
+  repositoryUrl: string
+  applicationUrl: string
+  videoUrl: string
+  instructions: string
+  order: number
+  createdAt: T
+  updatedAt: T
+}
+
+interface ParticipantDoc<T = TimestampLike> {
+  email: string
+  name: string
+  studentNumber: string
+  projectIds: string[]
+  createdAt: T
+}
+
+interface AssignmentDoc<T = TimestampLike> {
+  participantEmail: string
+  participantName: string
+  projectId: string
+  status: 'pending' | 'waived'
+  required: boolean
+  waiverReason: string | null
+  waivedBy: string | null
+  waivedAt: T | null
+  waiverAuditId: string | null
+  createdAt: T
+}
+
+type Scores = Record<string, number>
+
+interface Feedback {
+  strengths: string
+  improvements: string
+}
+
+interface EvaluationDoc<T = TimestampLike> {
+  assignmentId: string
+  projectId: string
+  evaluatorEmail: string
+  evaluatorUid: string
+  status: 'draft' | 'submitted'
+  scores: Scores
+  feedback: Feedback
+  criteriaVersion: number
+  revision: number
+  submittedAt: T | null
+  createdAt: T
+  updatedAt: T
+}
+
+interface ModerationDoc<T = TimestampLike> {
+  hideStrengths: boolean
+  hideImprovements: boolean
+  reason: string
+  moderatedBy: string
+  updatedAt: T
+}
+
+interface StaffGradeDoc<T = TimestampLike> {
+  grade: number | null
+  comment: string
+  updatedAt: T
+}
+
+interface Statistics {
+  validEvaluations: number
+  average: number
+  median: number
+  standardDeviation: number
+  minimum: number
+  maximum: number
+}
+
+interface DistributionBucket {
+  min: number
+  max: number
+  count: number
+}
+
+interface FeedbackItem {
+  evaluationId: string
+  strengths: string
+  improvements: string
+}
+
+/** Apuração privada de um projeto. Fica restrita ao servidor. */
+interface ProjectReview {
+  projectId: string
+  title: string
+  teamName: string
+  memberEmails: string[]
+  statistics: Statistics | null
+  criterionAverages: Record<string, number | null>
+  distribution: DistributionBucket[]
+  weightedScores: Array<{ evaluationId: string; score: number }>
+  divergentEvaluationIds: string[]
+  feedback: FeedbackItem[]
+}
+
+interface ConsistencyIssue {
+  code: string
+  message: string
+}
+
+interface ReviewSummary<T = TimestampLike> {
+  calculatedAt: T
+  calculatedBy: string
+  criteriaVersion: number
+  counters: CycleCounters
+  classStatistics: Statistics | null
+  classCriterionAverages: Record<string, number | null>
+  projects: ProjectReview[]
+  issues: ConsistencyIssue[]
+}
+
+interface PublicationDoc<T = TimestampLike> {
+  version: number
+  status: 'preparing' | 'complete' | 'superseded' | 'revoked'
+  visibility: ResultsVisibility
+  showRanking: boolean
+  minEvaluations: number
+  cycleTitle: string
+  scoreScale: number
+  criteria: Criterion[]
+  expectedResults: number
+  createdAt: T
+  createdBy: string
+  completedAt: T | null
+  endedAt: T | null
+  endReason: string | null
+}
+
+interface AcademicGrade {
+  peerScore: number | null
+  staffScore: number | null
+  finalScore: number | null
+  peerWeight: number
+}
+
+/** Resultado de um projeto divulgado aos seus autores. Não contém dados de avaliadores. */
+interface PublishedProjectResult<T = TimestampLike> {
+  projectId: string
+  projectTitle: string
+  teamName: string
+  audienceEmails: string[]
+  version: number
+  statistics: Statistics | null
+  criterionAverages: Record<string, number | null>
+  distribution: DistributionBucket[]
+  strengths: string[]
+  improvements: string[]
+  withheld: boolean
+  academic: AcademicGrade | null
+  createdAt: T
+}
+
+interface PublishedOverview<T = TimestampLike> {
+  version: number
+  visibility: ResultsVisibility
+  classAverage: number | null
+  classCriterionAverages: Record<string, number | null>
+  projectsEvaluated: number
+  /** Presente somente no modo compartilhado. */
+  projects: Array<{ projectId: string; title: string; teamName: string; average: number | null; rank: number | null }>
+  createdAt: T
+}
+
+interface AuditLogDoc<T = TimestampLike> {
+  action: string
+  cycleId: string
+  target: string
+  reason: string
+  actorUid: string
+  actorEmail: string
+  at: T
+}
+
+interface TemplateDoc<T = TimestampLike> {
+  ownerUid: string
+  name: string
+  criteria: Criterion[]
+  rubric: RubricBand[]
+  settings: CycleSettings
+  createdAt: T
+  updatedAt: T
+}
+
+export type {
+  TimestampLike,
+  Role,
+  CycleStatus,
+  ResultsVisibility,
+  ClassStatus,
+  UserProfile,
+  ClassDoc,
+  MemberDoc,
+  Criterion,
+  RubricBand,
+  AcademicComposition,
+  CycleSettings,
+  CycleCounters,
+  CycleDoc,
+  ProjectDoc,
+  ParticipantDoc,
+  AssignmentDoc,
+  Scores,
+  Feedback,
+  EvaluationDoc,
+  ModerationDoc,
+  StaffGradeDoc,
+  Statistics,
+  DistributionBucket,
+  FeedbackItem,
+  ProjectReview,
+  ConsistencyIssue,
+  ReviewSummary,
+  PublicationDoc,
+  AcademicGrade,
+  PublishedProjectResult,
+  PublishedOverview,
+  AuditLogDoc,
+  TemplateDoc,
+}

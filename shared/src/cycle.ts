@@ -1,0 +1,212 @@
+import { MAX_CRITERIA, MAX_PROJECT_MEMBERS, WRITE_BATCH_LIMIT } from './constants.ts'
+import { normalizeEmail } from './emails.ts'
+import type { Criterion, CycleCounters, CycleSettings, CycleStatus, RubricBand } from './types.ts'
+
+const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/
+
+/** Gera um identificador estável para um critério a partir do nome. */
+const slugify = (value: string): string =>
+  value
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40) || 'criterio'
+
+/** Identificador determinístico da atribuição: um por par projeto/participante. */
+const assignmentIdFor = (projectId: string, participantEmail: string): string =>
+  `${projectId}__${normalizeEmail(participantEmail)}`
+
+interface ConfigInput {
+  title: string
+  criteria: Criterion[]
+  rubric: RubricBand[]
+  settings: CycleSettings
+  startAt: Date | null
+  endAt: Date | null
+}
+
+/** Valida a configuração antes da abertura. Retorna mensagens legíveis; vazio significa válido. */
+const validateCycleConfig = (input: ConfigInput): string[] => {
+  const errors: string[] = []
+  if (!input.title.trim()) errors.push('Informe o título do ciclo.')
+  if (input.criteria.length === 0) errors.push('Cadastre ao menos um critério.')
+  if (input.criteria.length > MAX_CRITERIA) errors.push(`Use no máximo ${MAX_CRITERIA} critérios.`)
+  const ids = new Set<string>()
+  input.criteria.forEach((criterion, index) => {
+    const label = criterion.name.trim() || `Critério ${index + 1}`
+    if (!criterion.name.trim()) errors.push(`O critério ${index + 1} precisa de um nome.`)
+    if (!ID_PATTERN.test(criterion.id)) errors.push(`${label}: identificador inválido.`)
+    if (ids.has(criterion.id)) errors.push(`${label}: identificador repetido.`)
+    ids.add(criterion.id)
+    if (!(criterion.weight > 0)) errors.push(`${label}: o peso deve ser maior que zero.`)
+    if (!(criterion.maxScore > 0) || criterion.maxScore > 1000) errors.push(`${label}: nota máxima entre 1 e 1000.`)
+  })
+  const scale = input.settings.scoreScale
+  if (!(scale > 0) || scale > 1000) errors.push('A escala da nota deve estar entre 1 e 1000.')
+  const sorted = [...input.rubric].sort((a, b) => a.min - b.min)
+  sorted.forEach((band, index) => {
+    if (!band.label.trim()) errors.push(`Faixa ${index + 1} da rubrica sem classificação.`)
+    if (band.min < 0 || band.max > 1 || band.min >= band.max) errors.push(`Faixa "${band.label}" com limites inválidos.`)
+  })
+  const peerWeight = input.settings.academicComposition.peerWeight
+  if (peerWeight < 0 || peerWeight > 1) errors.push('O peso dos alunos na nota acadêmica deve estar entre 0% e 100%.')
+  if (input.settings.minEvaluationsForDisclosure < 1) errors.push('A quantidade mínima para divulgação deve ser ao menos 1.')
+  if (!input.startAt || !input.endAt) errors.push('Informe a abertura e o prazo de encerramento.')
+  else if (input.endAt.getTime() <= input.startAt.getTime()) errors.push('O prazo deve ser posterior à abertura.')
+  return errors
+}
+
+/** Campos derivados usados pelas regras para validar as notas. */
+const criteriaIndex = (criteria: Criterion[]): { criteriaIds: string[]; criteriaMax: Record<string, number> } => ({
+  criteriaIds: criteria.map((criterion) => criterion.id),
+  criteriaMax: Object.fromEntries(criteria.map((criterion) => [criterion.id, criterion.maxScore])),
+})
+
+interface RosterMember {
+  email: string
+  name: string
+  studentNumber: string
+}
+
+interface ProjectRef {
+  id: string
+  memberEmails: string[]
+}
+
+interface PlannedAssignment {
+  id: string
+  projectId: string
+  participantEmail: string
+  participantName: string
+}
+
+interface PlannedParticipant extends RosterMember {
+  projectIds: string[]
+}
+
+interface OpeningPlan {
+  participants: PlannedParticipant[]
+  assignments: PlannedAssignment[]
+  warnings: string[]
+  errors: string[]
+}
+
+/**
+ * Monta o retrato de participantes e a matriz de avaliações obrigatórias.
+ * A ordem é determinística: a mesma entrada gera os mesmos identificadores.
+ */
+const planOpening = (members: RosterMember[], projects: ProjectRef[], allowSelfEvaluation: boolean): OpeningPlan => {
+  const warnings: string[] = []
+  const errors: string[] = []
+  const roster = new Map(members.map((member) => [normalizeEmail(member.email), member]))
+  if (roster.size === 0) errors.push('A turma não possui alunos ativos.')
+  if (projects.length === 0) errors.push('Cadastre ao menos um projeto.')
+
+  const projectsByMember = new Map<string, string[]>()
+  for (const project of projects) {
+    if (project.memberEmails.length > MAX_PROJECT_MEMBERS) errors.push(`Projeto ${project.id} excede ${MAX_PROJECT_MEMBERS} integrantes.`)
+    for (const raw of project.memberEmails) {
+      const email = normalizeEmail(raw)
+      if (!roster.has(email)) warnings.push(`${email} integra um projeto, mas não está ativo na turma.`)
+      projectsByMember.set(email, [...(projectsByMember.get(email) ?? []), project.id])
+    }
+  }
+
+  const sortedMembers = [...roster.entries()].sort(([a], [b]) => a.localeCompare(b))
+  const sortedProjects = [...projects].sort((a, b) => a.id.localeCompare(b.id))
+  const participants: PlannedParticipant[] = sortedMembers.map(([email, member]) => ({
+    email,
+    name: member.name,
+    studentNumber: member.studentNumber,
+    projectIds: projectsByMember.get(email) ?? [],
+  }))
+  const assignments: PlannedAssignment[] = []
+  for (const participant of participants) {
+    for (const project of sortedProjects) {
+      const own = project.memberEmails.map(normalizeEmail).includes(participant.email)
+      if (own && !allowSelfEvaluation) continue
+      assignments.push({
+        id: assignmentIdFor(project.id, participant.email),
+        projectId: project.id,
+        participantEmail: participant.email,
+        participantName: participant.name,
+      })
+    }
+  }
+  for (const participant of participants) {
+    if (participant.projectIds.length === 0) warnings.push(`${participant.email} não integra nenhum projeto.`)
+    if (participant.projectIds.length > 1) warnings.push(`${participant.email} integra mais de um projeto.`)
+  }
+  if (assignments.length === 0 && errors.length === 0) errors.push('A configuração não gera nenhuma avaliação obrigatória.')
+  return { participants, assignments, warnings, errors }
+}
+
+/** Divide escritas em lotes que respeitam o limite do Firestore. */
+const chunk = <T>(items: T[], size = WRITE_BATCH_LIMIT): T[][] => {
+  const chunks: T[][] = []
+  for (let i = 0; i < items.length; i += size) chunks.push(items.slice(i, i + size))
+  return chunks
+}
+
+type CyclePhase =
+  | 'draft'
+  | 'opening'
+  | 'scheduled'
+  | 'evaluating'
+  | 'awaiting'
+  | 'ready'
+  | 'review'
+  | 'published'
+  | 'archived'
+
+const PHASE_LABELS: Record<CyclePhase, string> = {
+  draft: 'Rascunho',
+  opening: 'Abrindo',
+  scheduled: 'Agendado',
+  evaluating: 'Em avaliação',
+  awaiting: 'Aguardando pendências',
+  ready: 'Pronto para encerramento',
+  review: 'Em revisão',
+  published: 'Resultados publicados',
+  archived: 'Arquivado',
+}
+
+const pendingCount = (counters: CycleCounters): number =>
+  Math.max(0, counters.expected - counters.submitted - counters.waived)
+
+/** Estado apresentado ao usuário, calculado a partir do estado armazenado e do relógio. */
+const derivePhase = (status: CycleStatus, counters: CycleCounters, startAt: number, endAt: number, now: number): CyclePhase => {
+  switch (status) {
+    case 'draft':
+      return 'draft'
+    case 'opening':
+      return 'opening'
+    case 'closed':
+      return 'review'
+    case 'published':
+      return 'published'
+    case 'archived':
+      return 'archived'
+    case 'open': {
+      if (counters.expected > 0 && pendingCount(counters) === 0) return 'ready'
+      if (now < startAt) return 'scheduled'
+      if (now >= endAt) return 'awaiting'
+      return 'evaluating'
+    }
+  }
+}
+
+export {
+  slugify,
+  assignmentIdFor,
+  validateCycleConfig,
+  criteriaIndex,
+  planOpening,
+  chunk,
+  derivePhase,
+  pendingCount,
+  PHASE_LABELS,
+}
+export type { ConfigInput, RosterMember, ProjectRef, PlannedAssignment, PlannedParticipant, OpeningPlan, CyclePhase }

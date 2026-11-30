@@ -9,3 +9,6 @@ coverage/
 *.local
 *serviceAccount*.json
 firebase-adminsdk*.json
+!frontend/.env.emulators
+firestore-debug.log
+ui-debug.log

@@ -1,0 +1,90 @@
+import type { Criterion, CycleSettings, RubricBand } from './types.ts'
+
+const STAFF_DOMAIN = 'ifsc.edu.br'
+const STUDENT_DOMAIN = 'aluno.ifsc.edu.br'
+
+/** Limite de critérios por ciclo. As regras do Firestore validam até este número sem laços. */
+const MAX_CRITERIA = 10
+const MAX_FEEDBACK_LENGTH = 2000
+const MAX_PROJECT_MEMBERS = 20
+/** Operações por lote de escrita. O Firestore aceita 500; a margem cobre documentos auxiliares. */
+const WRITE_BATCH_LIMIT = 450
+const MIN_WAIVER_REASON = 5
+
+const CYCLE_STATUSES = ['draft', 'opening', 'open', 'closed', 'published', 'archived'] as const
+const STUDENT_VISIBLE_CYCLE_STATUSES = ['open', 'closed', 'published', 'archived'] as const
+const RESULTS_VISIBILITY = ['private', 'comparative', 'shared'] as const
+
+const AUDIT_ACTIONS = [
+  'cycle.open',
+  'cycle.extend',
+  'cycle.close',
+  'cycle.reopen',
+  'cycle.publish',
+  'cycle.republish',
+  'cycle.revoke',
+  'cycle.archive',
+  'assignment.waive',
+  'evaluation.moderate',
+] as const
+
+const DEFAULT_SETTINGS: CycleSettings = {
+  allowSelfEvaluation: false,
+  allowEvaluationEditing: true,
+  requireAllEvaluations: true,
+  allowComments: true,
+  requirePositiveFeedback: false,
+  requireImprovementFeedback: false,
+  anonymousFeedback: true,
+  resultsVisibility: 'comparative',
+  showRanking: false,
+  publicationMode: 'manual',
+  scoreScale: 10,
+  minEvaluationsForDisclosure: 3,
+  academicComposition: { enabled: false, peerWeight: 0.4, publishToStudents: false },
+}
+
+const DEFAULT_CRITERIA: Criterion[] = [
+  { id: 'criatividade', name: 'Criatividade e inovação', description: '', weight: 20, maxScore: 10 },
+  { id: 'qualidade', name: 'Qualidade técnica', description: '', weight: 30, maxScore: 10 },
+  { id: 'usabilidade', name: 'Usabilidade', description: '', weight: 20, maxScore: 10 },
+  { id: 'apresentacao', name: 'Apresentação', description: '', weight: 20, maxScore: 10 },
+  { id: 'relevancia', name: 'Relevância do projeto', description: '', weight: 10, maxScore: 10 },
+]
+
+/** Faixas expressas como fração da escala: 0–20%, 20–40% etc. */
+const DEFAULT_RUBRIC: RubricBand[] = [
+  { min: 0, max: 0.2, label: 'Insuficiente' },
+  { min: 0.2, max: 0.4, label: 'Abaixo do esperado' },
+  { min: 0.4, max: 0.6, label: 'Regular' },
+  { min: 0.6, max: 0.8, label: 'Bom' },
+  { min: 0.8, max: 1, label: 'Excelente' },
+]
+
+/** Faixas da distribuição publicada, em fração da escala (seção 15.6 da proposta). */
+const DISTRIBUTION_BANDS: ReadonlyArray<readonly [number, number]> = [
+  [0, 0.2],
+  [0.2, 0.4],
+  [0.4, 0.6],
+  [0.6, 0.8],
+  [0.8, 0.9],
+  [0.9, 1],
+]
+
+export {
+  STAFF_DOMAIN,
+  STUDENT_DOMAIN,
+  MAX_CRITERIA,
+  MAX_FEEDBACK_LENGTH,
+  MAX_PROJECT_MEMBERS,
+  WRITE_BATCH_LIMIT,
+  MIN_WAIVER_REASON,
+  CYCLE_STATUSES,
+  STUDENT_VISIBLE_CYCLE_STATUSES,
+  RESULTS_VISIBILITY,
+  AUDIT_ACTIONS,
+  DEFAULT_SETTINGS,
+  DEFAULT_CRITERIA,
+  DEFAULT_RUBRIC,
+  DISTRIBUTION_BANDS,
+}
