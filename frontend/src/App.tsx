@@ -1,0 +1,47 @@
+import { lazy, Suspense, type ReactNode } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import type { Role } from '@avaliaif/shared'
+import { useAuth } from './contexts/AuthContext.tsx'
+import { Shell } from './components/layout/Shell.tsx'
+import { Spinner } from './components/ui/index.tsx'
+import LoginPage from './pages/public/LoginPage.tsx'
+
+const ClassesPage = lazy(() => import('./pages/staff/ClassesPage.tsx'))
+const ClassPage = lazy(() => import('./pages/staff/ClassPage.tsx'))
+const StaffCyclePage = lazy(() => import('./pages/staff/CyclePage.tsx'))
+const StudentHome = lazy(() => import('./pages/student/StudentHome.tsx'))
+const StudentCyclePage = lazy(() => import('./pages/student/StudentCyclePage.tsx'))
+const EvaluatePage = lazy(() => import('./pages/student/EvaluatePage.tsx'))
+const StudentResultsPage = lazy(() => import('./pages/student/StudentResultsPage.tsx'))
+
+const RequireRole = ({ role, children }: { role: Role; children: ReactNode }) => {
+  const auth = useAuth()
+  if (auth.loading) return <Spinner />
+  if (!auth.user) return <Navigate to="/entrar" replace />
+  if (auth.role !== role) return <Navigate to="/" replace />
+  return <Shell><Suspense fallback={<Spinner />}>{children}</Suspense></Shell>
+}
+
+const Home = () => {
+  const auth = useAuth()
+  if (auth.loading) return <Spinner />
+  if (!auth.user) return <Navigate to="/entrar" replace />
+  return <Navigate to={auth.role === 'staff' ? '/servidor' : '/aluno'} replace />
+}
+
+const App = () => (
+  <Routes>
+    <Route path="/" element={<Home />} />
+    <Route path="/entrar" element={<LoginPage />} />
+    <Route path="/servidor" element={<RequireRole role="staff"><ClassesPage /></RequireRole>} />
+    <Route path="/servidor/turmas/:classId" element={<RequireRole role="staff"><ClassPage /></RequireRole>} />
+    <Route path="/servidor/turmas/:classId/ciclos/:cycleId" element={<RequireRole role="staff"><StaffCyclePage /></RequireRole>} />
+    <Route path="/aluno" element={<RequireRole role="student"><StudentHome /></RequireRole>} />
+    <Route path="/aluno/turmas/:classId/ciclos/:cycleId" element={<RequireRole role="student"><StudentCyclePage /></RequireRole>} />
+    <Route path="/aluno/turmas/:classId/ciclos/:cycleId/avaliar/:projectId" element={<RequireRole role="student"><EvaluatePage /></RequireRole>} />
+    <Route path="/aluno/turmas/:classId/ciclos/:cycleId/resultados" element={<RequireRole role="student"><StudentResultsPage /></RequireRole>} />
+    <Route path="*" element={<Navigate to="/" replace />} />
+  </Routes>
+)
+
+export default App

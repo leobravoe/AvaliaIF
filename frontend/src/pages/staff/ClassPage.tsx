@@ -1,0 +1,314 @@
+import { useMemo, useState } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Copy, Plus, Upload } from 'lucide-react'
+import {
+  DEFAULT_CRITERIA,
+  DEFAULT_RUBRIC,
+  DEFAULT_SETTINGS,
+  PHASE_LABELS,
+  type RosterEntry,
+  derivePhase,
+  isStudentEmail,
+  normalizeEmail,
+  parseRoster,
+} from '@avaliaif/shared'
+import { db } from '../../config/firebase.ts'
+import { useActor } from '../../contexts/AuthContext.tsx'
+import { useAction, useAsync } from '../../hooks/useAsync.ts'
+import {
+  type ImportSummary,
+  createCycle,
+  duplicateClass,
+  duplicateCycle,
+  getClass,
+  importMembers,
+  listCycles,
+  listMembers,
+  listOwnClasses,
+  listTemplates,
+  setMemberStatus,
+  updateClass,
+} from '../../services/operations.ts'
+import { PageHeader } from '../../components/layout/Shell.tsx'
+import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Select, Spinner, Tabs, Textarea } from '../../components/ui/index.tsx'
+import { ClassForm } from './ClassForm.tsx'
+import { phaseTone, toLocalInput, fromLocalInput, formatDateTime } from '../../utils/format.ts'
+
+const inDays = (days: number) => new Date(Date.now() + days * 86_400_000)
+
+const MembersTab = ({ classId }: { classId: string }) => {
+  const members = useAsync(() => listMembers(db, classId), [classId])
+  const action = useAction()
+  const [single, setSingle] = useState({ email: '', name: '' })
+  const [text, setText] = useState('')
+  const [summary, setSummary] = useState<ImportSummary | null>(null)
+  const [filter, setFilter] = useState('')
+  const preview = useMemo(() => (text.trim() ? parseRoster(text) : null), [text])
+  const existing = new Map((members.data ?? []).map((member) => [member.email, member]))
+  const classify = (entry: RosterEntry) => {
+    const current = existing.get(entry.email)
+    if (!current) return { label: 'Novo', tone: 'success' as const }
+    if (current.status === 'removed') return { label: 'Reativar', tone: 'info' as const }
+    if ((entry.name && entry.name !== current.name) || (entry.studentNumber && entry.studentNumber !== current.studentNumber)) return { label: 'Atualizar', tone: 'pending' as const }
+    return { label: 'Sem alteração', tone: 'neutral' as const }
+  }
+  const runImport = (entries: RosterEntry[]) => action.run('import', async () => {
+    const result = await importMembers(db, classId, entries)
+    setSummary(result)
+    setText('')
+    setSingle({ email: '', name: '' })
+    await members.reload()
+  })
+  const shown = (members.data ?? []).filter((member) => !filter || `${member.name} ${member.email} ${member.studentNumber}`.toLowerCase().includes(filter.toLowerCase()))
+  const singleEmail = normalizeEmail(single.email)
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr]">
+      <div className="space-y-6">
+        <Card title="Incluir aluno">
+          <form className="space-y-3" onSubmit={(event) => {
+            event.preventDefault()
+            if (isStudentEmail(singleEmail)) void runImport([{ email: singleEmail, name: single.name.trim(), studentNumber: '' }])
+          }}>
+            <Field label="E-mail institucional" error={single.email && !isStudentEmail(singleEmail) ? 'Use um e-mail @aluno.ifsc.edu.br.' : undefined}>
+              {(id, d) => <Input id={id} aria-describedby={d} type="email" value={single.email} onChange={(e) => setSingle({ ...single, email: e.target.value })} placeholder="nome@aluno.ifsc.edu.br" />}
+            </Field>
+            <Field label="Nome">{(id) => <Input id={id} value={single.name} onChange={(e) => setSingle({ ...single, name: e.target.value })} />}</Field>
+            <Button type="submit" busy={action.busy === 'import'} disabled={!isStudentEmail(singleEmail)}>Incluir</Button>
+          </form>
+        </Card>
+        <Card title="Colar lista ou importar CSV">
+          <p className="mb-3 text-sm text-slate-600">Um e-mail por linha, ou CSV com cabeçalho contendo <code>email</code> e, opcionalmente, <code>nome</code> e <code>matricula</code>. Reimportar a mesma lista não cria duplicatas.</p>
+          <Field label="Lista">{(id) => <Textarea id={id} rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder={'email,nome,matricula\nana@aluno.ifsc.edu.br,Ana Souza,2026001'} />}</Field>
+          <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-brand-700">
+            <Upload className="size-4" aria-hidden /> Escolher arquivo CSV
+            <input type="file" accept=".csv,text/csv,text/plain" className="sr-only" onChange={async (event) => {
+              const file = event.target.files?.[0]
+              if (file) setText(await file.text())
+              event.target.value = ''
+            }} />
+          </label>
+        </Card>
+        {preview && (
+          <Card title="Prévia da importação">
+            <p className="mb-2 text-sm">{preview.entries.length} válidos · {preview.invalid.length} inválidos · {preview.duplicates.length} repetidos na lista</p>
+            {preview.invalid.length > 0 && (
+              <Alert tone="pending" title="Linhas ignoradas">
+                <ul className="list-disc pl-4">{preview.invalid.slice(0, 10).map((item) => <li key={item.line}>Linha {item.line}: {item.value} — {item.reason}</li>)}</ul>
+              </Alert>
+            )}
+            <div className="mt-3 max-h-64 overflow-auto">
+              <table className="w-full text-left text-sm">
+                <thead><tr className="text-slate-600"><th className="py-1">E-mail</th><th>Nome</th><th>Situação</th></tr></thead>
+                <tbody>
+                  {preview.entries.map((entry) => {
+                    const status = classify(entry)
+                    return <tr key={entry.email} className="border-t border-slate-100"><td className="py-1 pr-2">{entry.email}</td><td className="pr-2">{entry.name || '—'}</td><td><Badge tone={status.tone}>{status.label}</Badge></td></tr>
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="mt-3 flex gap-2">
+              <Button busy={action.busy === 'import'} disabled={preview.entries.length === 0} onClick={() => void runImport(preview.entries)}>Confirmar importação</Button>
+              <Button variant="secondary" onClick={() => setText('')}>Descartar</Button>
+            </div>
+          </Card>
+        )}
+        {action.error && <Alert tone="danger">{action.error}</Alert>}
+        {summary && (
+          <Alert tone="success" title="Importação concluída">
+            {summary.added.length} incluídos, {summary.updated.length} atualizados, {summary.reactivated.length} reativados, {summary.unchanged.length} sem alteração.
+          </Alert>
+        )}
+      </div>
+      <Card title={`Alunos (${(members.data ?? []).filter((m) => m.status === 'active').length} ativos)`}>
+        <p className="mb-3 text-xs text-slate-500">Alterações aqui não modificam ciclos já abertos: cada ciclo guarda o próprio retrato de participantes.</p>
+        <div className="mb-3"><Input aria-label="Filtrar alunos" placeholder="Filtrar por nome, e-mail ou matrícula" value={filter} onChange={(e) => setFilter(e.target.value)} /></div>
+        {members.loading ? <Spinner /> : shown.length === 0 ? <Empty title="Nenhum aluno cadastrado" /> : (
+          <ul className="divide-y divide-slate-100">
+            {shown.map((member) => (
+              <li key={member.email} className="flex items-center justify-between gap-2 py-2">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{member.name || member.email}</p>
+                  <p className="truncate text-xs text-slate-500">{member.email}{member.studentNumber ? ` · ${member.studentNumber}` : ''}</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  {member.status === 'removed' && <Badge>Removido</Badge>}
+                  <Button variant="ghost" className="min-h-8 px-2 text-xs" busy={action.busy === member.email} onClick={() => void action.run(member.email, async () => {
+                    await setMemberStatus(db, classId, member.email, member.status === 'active' ? 'removed' : 'active')
+                    await members.reload()
+                  })}>{member.status === 'active' ? 'Remover' : 'Reativar'}</Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  )
+}
+
+const CyclesTab = ({ classId, classActive }: { classId: string; classActive: boolean }) => {
+  const actor = useActor()
+  const navigate = useNavigate()
+  const cycles = useAsync(() => listCycles(db, classId, false), [classId])
+  const templates = useAsync(() => listTemplates(db, actor), [actor.uid])
+  const classes = useAsync(() => listOwnClasses(db, actor), [actor.uid])
+  const action = useAction()
+  const [creating, setCreating] = useState(false)
+  const [form, setForm] = useState({ title: '', templateId: '', startAt: toLocalInput(new Date()), endAt: toLocalInput(inDays(7)) })
+  const [duplicating, setDuplicating] = useState<string | null>(null)
+  const [dup, setDup] = useState({ title: '', targetClassId: classId, copyProjects: true })
+  const now = Date.now()
+
+  return (
+    <>
+      <div className="mb-4 flex justify-end">
+        <Button icon={<Plus className="size-4" aria-hidden />} disabled={!classActive} onClick={() => setCreating(true)}>Novo ciclo</Button>
+      </div>
+      {cycles.error && <Alert tone="danger">{cycles.error}</Alert>}
+      {cycles.loading ? <Spinner /> : (cycles.data ?? []).length === 0 ? <Empty title="Nenhum ciclo de avaliação">Crie um ciclo para cadastrar projetos e critérios.</Empty> : (
+        <ul className="grid gap-3">
+          {(cycles.data ?? []).map((cycle) => {
+            const phase = derivePhase(cycle.status, cycle.counters, cycle.startAt.toMillis(), cycle.endAt.toMillis(), now)
+            const done = cycle.counters.submitted + cycle.counters.waived
+            return (
+              <li key={cycle.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+                <Link to={`/servidor/turmas/${classId}/ciclos/${cycle.id}`} className="min-w-0 flex-1">
+                  <p className="font-semibold hover:text-brand-700">{cycle.title}</p>
+                  <p className="text-xs text-slate-500">{formatDateTime(cycle.startAt)} → {formatDateTime(cycle.endAt)}{cycle.counters.expected > 0 && ` · ${done}/${cycle.counters.expected} avaliações resolvidas`}</p>
+                </Link>
+                <div className="flex items-center gap-2">
+                  <Badge tone={phaseTone(phase)}>{PHASE_LABELS[phase]}</Badge>
+                  <Button variant="ghost" className="min-h-8 px-2 text-xs" icon={<Copy className="size-3.5" aria-hidden />} onClick={() => {
+                    setDup({ title: `${cycle.title} (cópia)`, targetClassId: classId, copyProjects: true })
+                    setDuplicating(cycle.id)
+                  }}>Duplicar</Button>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <Modal title="Novo ciclo de avaliação" open={creating} onClose={() => setCreating(false)} footer={
+        <Button busy={action.busy === 'create'} disabled={!form.title.trim()} onClick={() => void action.run('create', async () => {
+          const template = (templates.data ?? []).find((item) => item.id === form.templateId)
+          const id = await createCycle(db, classId, {
+            title: form.title.trim(),
+            description: '',
+            settings: template?.settings ?? DEFAULT_SETTINGS,
+            criteria: template?.criteria ?? DEFAULT_CRITERIA,
+            rubric: template?.rubric ?? DEFAULT_RUBRIC,
+            startAt: fromLocalInput(form.startAt),
+            endAt: fromLocalInput(form.endAt),
+          })
+          navigate(`/servidor/turmas/${classId}/ciclos/${id}`)
+        })}>Criar ciclo</Button>
+      }>
+        <div className="space-y-3">
+          {action.error && <Alert tone="danger">{action.error}</Alert>}
+          <Field label="Título *">{(id) => <Input id={id} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Apresentação dos projetos finais" />}</Field>
+          <Field label="Modelo de critérios" hint="Os critérios padrão seguem a proposta: criatividade, qualidade técnica, usabilidade, apresentação e relevância.">
+            {(id, d) => (
+              <Select id={id} aria-describedby={d} value={form.templateId} onChange={(e) => setForm({ ...form, templateId: e.target.value })}>
+                <option value="">Critérios padrão</option>
+                {(templates.data ?? []).map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
+              </Select>
+            )}
+          </Field>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Abertura">{(id) => <Input id={id} type="datetime-local" value={form.startAt} onChange={(e) => setForm({ ...form, startAt: e.target.value })} />}</Field>
+            <Field label="Encerramento">{(id) => <Input id={id} type="datetime-local" value={form.endAt} onChange={(e) => setForm({ ...form, endAt: e.target.value })} />}</Field>
+          </div>
+        </div>
+      </Modal>
+      <Modal title="Duplicar ciclo" open={duplicating !== null} onClose={() => setDuplicating(null)} footer={
+        <Button busy={action.busy === 'dup'} disabled={!dup.title.trim()} onClick={() => void action.run('dup', async () => {
+          const id = await duplicateCycle(db, classId, duplicating!, { classId: dup.targetClassId, title: dup.title.trim(), startAt: new Date(), endAt: inDays(7), copyProjects: dup.copyProjects })
+          navigate(`/servidor/turmas/${dup.targetClassId}/ciclos/${id}`)
+        })}>Duplicar como rascunho</Button>
+      }>
+        <div className="space-y-3">
+          {action.error && <Alert tone="danger">{action.error}</Alert>}
+          <p className="text-sm text-slate-600">Copia título, orientações, critérios, rubrica e opções. Avaliações e resultados não são copiados.</p>
+          <Field label="Título">{(id) => <Input id={id} value={dup.title} onChange={(e) => setDup({ ...dup, title: e.target.value })} />}</Field>
+          <Field label="Turma de destino">{(id) => (
+            <Select id={id} value={dup.targetClassId} onChange={(e) => setDup({ ...dup, targetClassId: e.target.value })}>
+              {(classes.data ?? []).filter((item) => item.status === 'active').map((item) => <option key={item.id} value={item.id}>{item.name} ({item.year})</option>)}
+            </Select>
+          )}</Field>
+          <Checkbox label="Copiar projetos" hint="Em outra turma, os integrantes ficam em branco." checked={dup.copyProjects} onChange={(value) => setDup({ ...dup, copyProjects: value })} />
+        </div>
+      </Modal>
+    </>
+  )
+}
+
+const ClassPage = () => {
+  const { classId = '' } = useParams()
+  const actor = useActor()
+  const navigate = useNavigate()
+  const turma = useAsync(() => getClass(db, classId), [classId])
+  const action = useAction()
+  const [tab, setTab] = useState('cycles')
+  const [dupOpen, setDupOpen] = useState(false)
+  const [dupForm, setDupForm] = useState({ name: '', copyMembers: true })
+
+  if (turma.loading && !turma.data) return <Spinner />
+  if (turma.error || !turma.data) return <Alert tone="danger">{turma.error ?? 'Turma não encontrada.'}</Alert>
+  const data = turma.data
+
+  return (
+    <>
+      <PageHeader
+        crumbs={[{ label: 'Minhas turmas', to: '/servidor' }, { label: data.name }]}
+        title={data.name}
+        subtitle={<>{[data.subject, data.course, data.campus].filter(Boolean).join(' · ')} {data.year}{data.semester ? `/${data.semester}` : ''} {data.status === 'archived' && <Badge>Arquivada</Badge>}</>}
+      />
+      <Tabs items={[{ id: 'cycles', label: 'Ciclos de avaliação' }, { id: 'members', label: 'Alunos' }, { id: 'settings', label: 'Dados da turma' }]} active={tab} onChange={setTab} />
+      <div className="mt-6">
+        {tab === 'cycles' && <CyclesTab classId={classId} classActive={data.status === 'active'} />}
+        {tab === 'members' && <MembersTab classId={classId} />}
+        {tab === 'settings' && (
+          <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
+            <Card title="Editar turma">
+              {action.error && <div className="mb-3"><Alert tone="danger">{action.error}</Alert></div>}
+              {action.notice && <div className="mb-3"><Alert tone="success">{action.notice}</Alert></div>}
+              <ClassForm initial={data} submitLabel="Salvar" busy={action.busy === 'save'} onSubmit={(input) => void action.run('save', async () => {
+                await updateClass(db, classId, input)
+                await turma.reload()
+              }, 'Turma atualizada.')} />
+            </Card>
+            <div className="space-y-6">
+              <Card title="Duplicar">
+                <p className="mb-3 text-sm text-slate-600">Cria outra turma com a mesma estrutura, opcionalmente com os alunos ativos.</p>
+                <Button variant="secondary" onClick={() => { setDupForm({ name: `${data.name} (cópia)`, copyMembers: true }); setDupOpen(true) }}>Duplicar turma</Button>
+              </Card>
+              <Card title="Arquivar">
+                <p className="mb-3 text-sm text-slate-600">Turmas arquivadas não aceitam novos ciclos nem avaliações. Resultados publicados continuam disponíveis.</p>
+                <Button variant={data.status === 'active' ? 'danger' : 'secondary'} busy={action.busy === 'archive'} onClick={() => void action.run('archive', async () => {
+                  await updateClass(db, classId, { ...data, status: data.status === 'active' ? 'archived' : 'active' })
+                  await turma.reload()
+                })}>{data.status === 'active' ? 'Arquivar turma' : 'Reativar turma'}</Button>
+              </Card>
+            </div>
+          </div>
+        )}
+      </div>
+      <Modal title="Duplicar turma" open={dupOpen} onClose={() => setDupOpen(false)} footer={
+        <Button busy={action.busy === 'dup'} disabled={!dupForm.name.trim()} onClick={() => void action.run('dup', async () => {
+          const id = await duplicateClass(db, actor, classId, { name: dupForm.name.trim(), copyMembers: dupForm.copyMembers })
+          setDupOpen(false)
+          navigate(`/servidor/turmas/${id}`)
+        })}>Duplicar</Button>
+      }>
+        <div className="space-y-3">
+          <Field label="Nome da nova turma">{(id) => <Input id={id} value={dupForm.name} onChange={(e) => setDupForm({ ...dupForm, name: e.target.value })} />}</Field>
+          <Checkbox label="Copiar alunos ativos" checked={dupForm.copyMembers} onChange={(value) => setDupForm({ ...dupForm, copyMembers: value })} />
+        </div>
+      </Modal>
+    </>
+  )
+}
+
+export default ClassPage

@@ -1,0 +1,115 @@
+import { useState } from 'react'
+import { academicGrade, formatScore, rubricLabel } from '@avaliaif/shared'
+import { db } from '../../../config/firebase.ts'
+import { useAction, useAsync } from '../../../hooks/useAsync.ts'
+import { listStaffGrades, loadReviewInput, saveStaffGrade } from '../../../services/operations.ts'
+import { CriteriaRadar, DistributionChart, ScoreBars } from '../../../components/charts/index.tsx'
+import { Alert, Badge, Button, Card, Checkbox, Input, Spinner, Stat } from '../../../components/ui/index.tsx'
+import type { CycleContext } from './types.ts'
+
+const ResultsTab = ({ context }: { context: CycleContext }) => {
+  const { classId, cycleId, cycle } = context
+  const data = useAsync(async () => {
+    const [input, grades] = await Promise.all([loadReviewInput(db, classId, cycleId), listStaffGrades(db, classId, cycleId)])
+    return { ...input, grades }
+  }, [classId, cycleId])
+  const action = useAction()
+  const [compare, setCompare] = useState<string[]>([])
+  const [gradeDraft, setGradeDraft] = useState<Record<string, string>>({})
+  const scale = cycle.settings.scoreScale
+  const composition = cycle.settings.academicComposition
+
+  if (data.loading && !data.data) return <Spinner />
+  if (data.error || !data.data) return <Alert tone="danger">{data.error}</Alert>
+  const { review, grades } = data.data
+  const ranked = [...review.projects].sort((a, b) => (b.statistics?.average ?? -1) - (a.statistics?.average ?? -1))
+  const best = ranked[0]?.statistics ? ranked[0] : null
+  const evaluated = review.projects.filter((project) => project.statistics).length
+  const comparing = review.projects.filter((project) => compare.includes(project.projectId))
+
+  return (
+    <div className="space-y-6">
+      <Alert tone={cycle.status === 'open' ? 'pending' : 'info'} title="Resultados preliminares — visíveis apenas para você">
+        {cycle.status === 'open'
+          ? 'O ciclo ainda está aberto; os números mudam com novos envios. Rascunhos não entram no cálculo.'
+          : 'Calculados a partir das avaliações enviadas e válidas. A publicação aos alunos é feita na aba Publicação.'}
+      </Alert>
+      {review.issues.length > 0 && (
+        <Alert tone="pending" title="Pontos de atenção na apuração"><ul className="list-disc pl-4">{review.issues.map((issue) => <li key={issue.code + issue.message}>{issue.message}</li>)}</ul></Alert>
+      )}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Stat label="Nota média geral" value={formatScore(review.classStatistics?.average)} hint="Média entre projetos" />
+        <Stat label="Maior média" value={formatScore(best?.statistics?.average)} hint={best?.title} />
+        <Stat label="Projetos avaliados" value={evaluated} hint={`${evaluated} de ${review.projects.length}`} />
+        <Stat label="Avaliações válidas" value={review.projects.reduce((sum, project) => sum + (project.statistics?.validEvaluations ?? 0), 0)} />
+      </div>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <ScoreBars title="Desempenho dos projetos" description={`Média ponderada de cada projeto, escala 0 a ${scale}.`} max={scale} data={ranked.map((project) => ({ label: project.title, value: project.statistics?.average ?? null }))} />
+        <ScoreBars title="Desempenho médio por critério" description="Média da turma em cada critério, normalizada para a escala." max={scale} data={cycle.criteria.map((criterion) => ({ label: criterion.name, value: review.classCriterionAverages[criterion.id] ?? null }))} />
+      </div>
+      <Card title="Comparativo entre projetos">
+        <div className="mb-3 flex flex-wrap gap-4">
+          {review.projects.map((project) => (
+            <Checkbox key={project.projectId} label={project.title} checked={compare.includes(project.projectId)} onChange={(value) => setCompare(value ? [...compare, project.projectId].slice(-4) : compare.filter((id) => id !== project.projectId))} />
+          ))}
+        </div>
+        {comparing.length > 0 && (
+          <CriteriaRadar title="Critérios por projeto" description="Até quatro projetos sobre os mesmos critérios." max={scale} criteria={cycle.criteria} series={[
+            ...comparing.map((project) => ({ name: project.title, values: project.criterionAverages })),
+            { name: 'Média da turma', values: review.classCriterionAverages },
+          ]} />
+        )}
+      </Card>
+      <div className="space-y-4">
+        {ranked.map((project) => {
+          const stats = project.statistics
+          const grade = grades[project.projectId]?.grade ?? null
+          const composed = composition.enabled ? academicGrade(stats?.average ?? null, grade, composition.peerWeight) : null
+          return (
+            <Card key={project.projectId} title={project.title} actions={stats && <Badge tone="info">{rubricLabel(stats.average, scale, cycle.rubric)}</Badge>}>
+              {!stats ? <p className="text-sm text-slate-600">Sem avaliações válidas. O projeto não recebe nota zero automaticamente.</p> : (
+                <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
+                  <div>
+                    <dl className="grid grid-cols-3 gap-3 text-sm">
+                      {([['Média', stats.average], ['Mediana', stats.median], ['Desvio padrão', stats.standardDeviation], ['Mínima', stats.minimum], ['Máxima', stats.maximum]] as const).map(([label, value]) => (
+                        <div key={label}><dt className="text-xs text-slate-500">{label}</dt><dd className="text-lg font-semibold tabular-nums">{formatScore(value)}</dd></div>
+                      ))}
+                      <div><dt className="text-xs text-slate-500">Avaliações</dt><dd className="text-lg font-semibold">{stats.validEvaluations}</dd></div>
+                    </dl>
+                    <table className="mt-3 w-full text-sm">
+                      <caption className="text-left text-xs font-semibold text-slate-600">Média por critério</caption>
+                      <tbody>{cycle.criteria.map((criterion) => <tr key={criterion.id} className="border-t border-slate-100"><th scope="row" className="py-1 text-left font-normal">{criterion.name} <span className="text-xs text-slate-500">({criterion.weight})</span></th><td className="text-right tabular-nums">{formatScore(project.criterionAverages[criterion.id])}</td></tr>)}</tbody>
+                    </table>
+                    {project.divergentEvaluationIds.length > 0 && (
+                      <p className="mt-2 text-xs text-amber-800">{project.divergentEvaluationIds.length} avaliação(ões) muito divergente(s) da média. Revise na aba Avaliações; nenhuma resposta é alterada automaticamente.</p>
+                    )}
+                    {composition.enabled && (
+                      <div className="mt-4 rounded-lg bg-slate-50 p-3 text-sm">
+                        <p className="font-semibold">Composição da nota acadêmica</p>
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                          <label className="text-xs text-slate-600" htmlFor={`grade-${project.projectId}`}>Nota do servidor</label>
+                          <Input id={`grade-${project.projectId}`} type="number" min={0} max={scale} step="any" className="w-24" value={gradeDraft[project.projectId] ?? (grade ?? '')} onChange={(e) => setGradeDraft({ ...gradeDraft, [project.projectId]: e.target.value })} />
+                          <Button variant="secondary" className="min-h-8 px-3" busy={action.busy === project.projectId} onClick={() => void action.run(project.projectId, async () => {
+                            const raw = gradeDraft[project.projectId]
+                            const value = raw === undefined || raw === '' ? null : Number(raw)
+                            await saveStaffGrade(db, classId, cycleId, project.projectId, value, '')
+                            await data.reload()
+                          })}>Salvar</Button>
+                        </div>
+                        <p className="mt-2">Pares ({Math.round(composition.peerWeight * 100)}%): {formatScore(stats.average)} · Servidor ({Math.round((1 - composition.peerWeight) * 100)}%): {formatScore(grade)} → <strong>Nota acadêmica: {formatScore(composed?.finalScore)}</strong></p>
+                      </div>
+                    )}
+                  </div>
+                  <DistributionChart title="Distribuição das notas" description="Quantidade de avaliações por faixa da nota ponderada." buckets={project.distribution} />
+                </div>
+              )}
+            </Card>
+          )
+        })}
+      </div>
+      {action.error && <Alert tone="danger">{action.error}</Alert>}
+    </div>
+  )
+}
+
+export default ResultsTab
