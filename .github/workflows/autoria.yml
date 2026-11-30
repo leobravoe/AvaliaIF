@@ -6,9 +6,15 @@ jobs:
   validar:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
+      # actions/checkout não suporta repositórios SHA-256; o git clone detecta o formato.
+      - name: Obter o código
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git -c http.extraheader="$auth" clone --no-checkout "https://github.com/${{ github.repository }}.git" .
+          git -c http.extraheader="$auth" fetch origin "+${{ github.ref }}:refs/remotes/ci/ref"
+          git checkout --detach "${{ github.sha }}"
       - name: Conferir as mensagens dos commits
         shell: bash
         env:
