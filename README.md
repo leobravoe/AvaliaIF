@@ -25,3 +25,7 @@ git remote get-url origin
 Confira se a URL identifica este repositório. O hook verifica a mensagem ao criar o commit. O fluxo **Autoria / validar** confere o histórico introduzido em pushes e pull requests. Para exigir o resultado antes da integração, a regra da branch precisa exigir pull request e o check `validar`, restringindo bypass.
 
 A aplicação está na fase de preparação. Os comandos de desenvolvimento serão documentados quando os pacotes forem adicionados.
+
+## Infraestrutura gratuita
+
+O projeto `avaliaif-516321` usa o plano Spark. O alvo de hospedagem é o Firebase Hosting estático, com build em `frontend/dist`. Usar login Google e o banco Firestore padrão. As regras começam fechadas até que os testes de autorização estejam implementados. A proposta original é histórica; para a arquitetura vigente, consulte [as decisões](docs/DECISIONS.md).

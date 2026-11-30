@@ -1,3 +1,3 @@
-# Back-end
+# Back-end no plano Spark
 
-Cloud Functions concentra a autorização das operações, a validação de avaliações, o cálculo ponderado e a publicação versionada. O Firestore mantém as atribuições e separa resultados preliminares de publicações. Consultar as seções 15 a 19 da [proposta](../docs/PROPOSTA.md) ao inicializar o Firebase.
+A camada de dados usa o Firestore e as regras versionadas na raiz. Esta pasta fica reservada por compatibilidade com a proposta original. A configuração de deploy inclui apenas Firestore e Hosting estático. Consulte [as decisões](../docs/DECISIONS.md) antes de implementar apuração e publicação.

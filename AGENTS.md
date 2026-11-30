@@ -7,3 +7,5 @@ Estas regras se aplicam à raiz, ao front-end, ao back-end e a qualquer ferramen
 3. Comece por [ROADMAP](docs/ROADMAP.md) e [DECISIONS](docs/DECISIONS.md). Consulte a seção pertinente da [proposta](docs/PROPOSTA.md) e leia o código da área afetada. Diferencie requisitos, sugestões e exemplos da proposta.
 4. Ao mudar um contrato, confira os consumidores em `frontend/` e `functions/` e atualize `shared/` na mesma alteração. Para React e JavaScript, prefira arrow functions e exports ao final do módulo.
 5. Ao concluir, registre no roteiro o que foi entregue, como foi verificado e a próxima pendência concreta. Registre decisões duradouras com data, motivo e consequência. Mantenha dados de alunos e credenciais fora de exemplos, commits e registros de sessão.
+
+6. Preserve o plano Spark do AvaliaIF. Use Hosting estático, Authentication com Google e Firestore padrão. Não vincule faturamento, não faça upgrade nem adicione dependências de Cloud Functions, App Hosting, Cloud Storage ou SMS. Antes de liberar acesso a dados acadêmicos, valide as regras nos emuladores.
