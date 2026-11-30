@@ -1,12 +1,34 @@
 # Estado do projeto
 
-**30/11/2026 · Preparação do repositório.** A estrutura, a proposta e a política de autoria estão versionadas. O projeto Firebase está no Spark. A implementação das interfaces e serviços está pendente.
+**30/11/2026 · Etapas 1 a 10 implementadas e verificadas nos emuladores.** O front-end vai para o GitHub Pages. A etapa 11 (homologação e implantação real) depende de configurar o console do Firebase e o repositório.
 
-| Etapa | Entrega | Critério para concluir |
+| Etapa | Entrega | Verificação |
 | --- | --- | --- |
-| Próxima | Inicializar React, TypeScript e Vite em frontend/ e configurar os emuladores de Authentication e Firestore. | Documentar e reproduzir a inicialização local dos dois componentes com emuladores. |
-| Identidade e turmas | Login institucional, vínculo e separação entre turmas. | Validar aluno, servidor e domínio externo nos emuladores. |
-| Ciclo avaliativo | Projetos, critérios, atribuições, envio e dispensa justificada. | Reenvios e edições preservam a contagem de obrigações concluídas. |
-| Publicação | Consolidação privada, revisão e liberação manual. | O aluno autorizado recebe a versão publicada somente após a liberação do ciclo. |
+| 1 | Monorepo npm (`shared`, `frontend`, `tests`) com versões travadas; React 19, TypeScript, Vite, Tailwind; emuladores de Authentication e Firestore. | `npm ci`, `npm run build` gera `frontend/dist`; os testes usam somente emuladores (`demo-avaliaif`). |
+| 2 | Modelo e regras sem backend: participantes, atribuições, avaliações privadas, dispensas, publicações versionadas. Apuração e troca de versão pelo servidor. | `tests/security`: aluno não altera obrigações nem contadores; publicação parcial invisível; envio disputando o encerramento sem perda; custos medidos em [ARQUITETURA](ARQUITETURA.md). |
+| 3 | Login Google, perfil por domínio exato e e-mail verificado; matrícula por e-mail; isolamento de turmas. | Domínio externo, semelhante, não verificado, outro provedor e acesso direto por ID negados. |
+| 4 | Turmas: cadastro, edição, arquivamento, duplicação; alunos individual, por colagem e CSV com prévia. | Reimportação sem duplicatas e com vínculos preservados; turma alterada não muda o ciclo aberto. |
+| 5 | Ciclos, projetos, critérios ponderados, rubricas, modelos, visibilidade; validação e abertura retomável. | 120 atribuições exatas; abertura interrompida e repetida sem duplicar; configuração bloqueada após abrir. |
+| 6 | Painel do aluno, progresso, rascunho (servidor e navegador), envio, edição, feedback positivo e sugestões. | Rascunho não conta; reenvio conta uma vez; notas inválidas, próprio projeto, fora do prazo e após encerramento recusados; falha preserva a entrada localmente. |
+| 7 | Matriz de participação com filtros, dispensa justificada, encerramento, revisão privada, médias ponderadas normalizadas. | Ciclo completo com ausência e dispensa auditada; encerramento recusado com pendência; critério com outra escala testado na unidade. |
+| 8 | Publicação completa com troca única, histórico, revogação, republicação e reabertura auditadas; moderação; visibilidade privada, comparativa e compartilhada. | Falha intermediária mantém a última versão; aluno só lê o próprio resultado e os campos liberados; os dados recebidos não têm identificação de avaliadores. |
+| 9 | Painéis com gráficos acessíveis (tabela alternativa), estatísticas por critério, distribuição, comparativo radar, divergências e nota acadêmica opcional. | Exemplo 8,68 e composição 9,18 da proposta conferidos; teste manual no navegador com a turma fictícia, inclusive em 375 px. |
+| 10 | CSV, Excel e PDF no navegador (versões do servidor e da equipe), QR Code por projeto, duplicação de ciclos e turmas, modelos reutilizáveis. | PDF gerado e conferido no teste unitário, apenas com campos publicados; exportações usam as mesmas consultas protegidas. |
 
-Para as etapas seguintes de relatórios, painéis e exportações, consultar as seções 11, 12, 14 e 24 da [proposta](PROPOSTA.md). Atualizar esta página com o último incremento verificado e o ponto de retomada.
+## Complementos da seção 22
+
+| Item | Situação |
+| --- | --- |
+| Rascunhos, critérios e rubricas, bloqueio da autoavaliação, matriz, liberação manual, gráficos, dispensa, histórico | Entregues |
+| CSV, Excel e PDF, QR Code, modelos, duplicação de ciclos, moderação | Entregues |
+| Composição da nota acadêmica | Entregue (opcional por ciclo) |
+| Notificações no sistema | Adiada: exigiria leituras extras por visita; reavaliar com a cota medida |
+| Inclusão tardia de aluno em ciclo aberto | Adiada: hoje se resolve com dispensa ou novo ciclo |
+| Compartilhamento entre servidores, e-mail, bancas, SIGAA, entre turmas, certificados, IA | Futuras, conforme a proposta |
+
+## Próxima tarefa (etapa 11)
+
+1. No console do Firebase: registrar o app Web, ativar o provedor Google, criar o Firestore padrão e incluir `leobravoe.github.io` nos domínios autorizados.
+2. No GitHub: definir as variáveis `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` e `VITE_FIREBASE_APP_ID`, e escolher **GitHub Actions** como origem do Pages.
+3. Publicar regras e índices: `npx firebase login` e `npx firebase deploy --only firestore`.
+4. Homologar com uma conta institucional real de servidor e de aluno; validar a publicação manual antes de usar dados acadêmicos.

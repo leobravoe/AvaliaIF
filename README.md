@@ -4,28 +4,43 @@ Plataforma de avaliação de projetos acadêmicos entre pares no Instituto Feder
 
 ## Começar uma sessão
 
-Leia [AGENTS.md](AGENTS.md) e [o estado do projeto](docs/ROADMAP.md). A [proposta original](docs/PROPOSTA.md) descreve o produto, os exemplos e as sugestões para etapas futuras.
+Leia [AGENTS.md](AGENTS.md), [o estado do projeto](docs/ROADMAP.md) e [a arquitetura](docs/ARQUITETURA.md). A [proposta original](docs/PROPOSTA.md) descreve o produto, os exemplos e as sugestões para etapas futuras.
 
 | Pasta | Conteúdo |
 | --- | --- |
-| [frontend](frontend/README.md) | Interface de alunos e servidores |
-| [functions](functions/README.md) | Back-end Firebase |
-| [shared](shared/README.md) | Contratos utilizados pelas duas camadas |
-| [tests](tests/README.md) | Cenários de aceitação e integração |
+| [frontend](frontend/README.md) | Interface de alunos e servidores (React, TypeScript, Vite, Tailwind) |
+| [shared](shared/README.md) | Contratos, cálculo das notas, geração de atribuições e publicação |
+| [functions](functions/README.md) | Reservada; não há Cloud Functions no plano Spark |
+| [tests](tests/README.md) | Testes unitários, de regras nos emuladores e dados de demonstração |
+| [firestore.rules](firestore.rules) | Autorização e integridade de todos os dados |
 
 ## Preparar um clone
 
-Com Git e Node.js instalados, execute na raiz do clone:
+Requisitos: Git, Node.js 22.12 ou superior e Java 21 ou superior, necessário para os emuladores. Na raiz do clone:
 
 ```sh
 git config --local core.hooksPath .githooks
 git remote get-url origin
+npm ci
 ```
 
 Confira se a URL identifica este repositório. O hook verifica a mensagem ao criar o commit. O fluxo **Autoria / validar** confere o histórico introduzido em pushes e pull requests. Para exigir o resultado antes da integração, a regra da branch precisa exigir pull request e o check `validar`, restringindo bypass.
 
-A aplicação está na fase de preparação. Os comandos de desenvolvimento serão documentados quando os pacotes forem adicionados.
+## Comandos
+
+| Comando | Efeito |
+| --- | --- |
+| `npm run test:unit` | Cálculo, atribuições, importação, publicação e PDF |
+| `npm run test:rules` | Sobe os emuladores e executa os testes de regras e concorrência |
+| `npm run emulators` | Emuladores de Authentication e Firestore (interface em http://localhost:4000) |
+| `npm run seed` | Com os emuladores ligados, cria a turma fictícia de 30 alunos |
+| `npm run dev:emulators` | Aplicação ligada aos emuladores, com login fictício |
+| `npm run dev` | Aplicação ligada ao Firebase real (requer `frontend/.env.local`) |
+| `npm run build` | Gera `frontend/dist` para o GitHub Pages |
+| `npm run typecheck` | Verificação de tipos de todos os pacotes |
+
+Para experimentar localmente, rode `npm run emulators` num terminal, `npm run seed` e `npm run dev:emulators` em outro. Entre como `prof@ifsc.edu.br` ou `aluno01@aluno.ifsc.edu.br`.
 
 ## Infraestrutura gratuita
 
-O projeto `avaliaif-516321` usa o plano Spark. O alvo de hospedagem é o Firebase Hosting estático, com build em `frontend/dist`. Usar login Google e o banco Firestore padrão. As regras começam fechadas até que os testes de autorização estejam implementados. A proposta original é histórica; para a arquitetura vigente, consulte [as decisões](docs/DECISIONS.md).
+O front-end é publicado no **GitHub Pages** pelo workflow [pages.yml](.github/workflows/pages.yml). O Firebase (`avaliaif-516321`, plano Spark) fornece só o login Google e o Firestore padrão. As regras são publicadas com `npx firebase deploy --only firestore` após `npx firebase login`. A proposta original é histórica; para a arquitetura vigente, consulte [as decisões](docs/DECISIONS.md) e [a arquitetura](docs/ARQUITETURA.md).

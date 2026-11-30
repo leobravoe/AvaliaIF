@@ -13,3 +13,23 @@ Para uma nova decisão, registre a data, o motivo, as áreas afetadas e a decis�
 O console confirmou a mudança para Spark em `avaliaif-516321`. Esta decisão substitui o uso de Cloud Functions na proposta. Usar hospedagem estática e uma única base Firestore padrão. A expiração de créditos deixa de ser uma dependência. Tratar operações recusadas por cota sem perder o rascunho nem indicar envio concluído.
 
 O aluno escreve apenas a avaliação autorizada. A apuração e a publicação devem partir de uma sessão de servidor docente autorizado, com regras do Firestore protegendo os dados privados. Validar o controle de pendências, a integridade das notas e a publicação consistente antes de disponibilizar essas funções. A interface isoladamente não garante essas propriedades.
+
+## 30/11/2026 — Front-end no GitHub Pages
+
+Substitui o Firebase Hosting da decisão anterior. O build estático de `frontend/dist` é publicado pelo workflow `pages.yml`, com `base` `/AvaliaIF/` e `HashRouter`, porque o Pages não reescreve rotas. O Firebase fica só com Authentication e Firestore. Consequências: `firebase.json` deixa de declarar hosting; `leobravoe.github.io` precisa estar nos domínios autorizados do Authentication; a configuração Web entra no build pelas variáveis do repositório `VITE_FIREBASE_*`, que são públicas.
+
+## 30/11/2026 — Integridade só com regras do Firestore
+
+Sem Cloud Functions, as garantias ficam em `firestore.rules`, demonstradas em `tests/security`. São elas:
+
+- O aluno não grava atribuições, contadores além do próprio envio, estados do ciclo, apuração nem publicações.
+- O contador de envios é cruzado com a avaliação gravada na mesma requisição e usa `increment`.
+- Cada transição crítica exige um registro de auditoria novo na mesma requisição.
+- O encerramento exige `submitted + waived == expected`.
+- A versão visível só muda para uma publicação `complete`, na mesma escrita.
+
+O navegador do servidor calcula e publica. Antes de publicar, recalcula a partir dos dados e recusa inconsistências. Consequência: as regras não impedem um erro do próprio servidor dentro da turma dele, por exemplo um total esperado incorreto. Esse caso é coberto pela conferência de consistência (RN33).
+
+## 30/11/2026 — Critérios embutidos no ciclo
+
+Os critérios ficam no documento do ciclo (no máximo 10), com `criteriaIds` e `criteriaMax`. As regras validam cada nota sem laços e congelam a configuração ao sair do rascunho. Mudanças substanciais exigem duplicar o ciclo.

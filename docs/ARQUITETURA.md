@@ -1,0 +1,80 @@
+# Arquitetura no plano Spark
+
+Front-end estático no **GitHub Pages**. Back-end no Firebase, limitado a **Authentication com Google** e **Firestore padrão**. Não há Cloud Functions nem servidor próprio. Toda garantia de integridade contra alunos e contra outros servidores está em [firestore.rules](../firestore.rules), e a suíte [tests/security](../tests/security/rules.test.ts) a demonstra nos emuladores.
+
+O servidor responsável executa a apuração e a publicação no próprio navegador. As regras impedem que essa sessão publique dados incompletos ou altere respostas. Contra erros do próprio servidor dentro da turma dele, a proteção é a conferência de consistência antes da publicação (RN33).
+
+## Coleções
+
+| Caminho | Quem grava | Quem lê | Observação |
+| --- | --- | --- | --- |
+| `users/{uid}` | o próprio usuário | o próprio usuário | O papel deve coincidir com o domínio do token. Serve só como perfil; a autorização vem do token. |
+| `evaluationTemplates/{id}` | servidor dono | servidor dono | Critérios, rubrica e regras reutilizáveis. |
+| `classes/{classId}` | servidor dono | dono; aluno com matrícula ativa | Sem exclusão. Arquivamento por `status`. |
+| `classes/{c}/members/{email}` | servidor dono | dono; o próprio aluno | O id é o e-mail normalizado. Reimportar não duplica. O aluno encontra as turmas por consulta de grupo `members where email == eu`. |
+| `classes/{c}/auditLogs/{id}` | servidor dono, só inclusão | dono | Toda transição crítica exige um registro novo na mesma requisição. |
+| `classes/{c}/cycles/{cycleId}` | servidor (transições); aluno (só o contador de envios) | dono; aluno, exceto em rascunho e abertura | Critérios embutidos com `criteriaIds` e `criteriaMax` para validação sem laços. Limite de 10 critérios. |
+| `…/projects/{id}` | dono, só em rascunho | dono; aluno | Integrantes escolhidos entre os alunos da turma. |
+| `…/participants/{email}` | dono, só durante a abertura | dono | Retrato fixo da turma (RN34). |
+| `…/assignments/{projeto__email}` | dono, só durante a abertura; dispensa durante a avaliação | dono; o próprio aluno | Id determinístico. O aluno nunca grava. |
+| `…/evaluations/{assignmentId}` | o aluno da atribuição | o próprio aluno; dono | Uma por atribuição (RN10). O servidor não grava (RN19). |
+| `…/moderation/{evalId}`, `…/staffGrades/{projectId}`, `…/review/summary` | dono | dono | Moderação, nota docente e apuração preliminar (RN22). |
+| `…/publications/{pubId}` | dono | dono; aluno, somente a versão ativa | `preparing` → `complete` → `superseded` ou `revoked`. |
+| `…/publications/{p}/results/{projectId}` | dono, só em `preparing` | dono; autores do projeto (`audienceEmails`) | Imutável. A lista de campos permitidos não inclui dados de avaliadores. |
+| `…/publications/{p}/overview/class` | dono, só em `preparing` | alunos da turma, exceto no modo privado | Média da turma; no modo compartilhado, notas de todos os projetos. |
+
+## Estados do ciclo
+
+`draft` → `opening` → `open` → `closed` → `published` → `archived`. As fases "Agendado", "Aguardando pendências" e "Pronto para encerramento" são derivadas do relógio e dos contadores por `derivePhase` em [shared/src/cycle.ts](../shared/src/cycle.ts).
+
+| Transição | Condição verificada pelas regras |
+| --- | --- |
+| rascunho → abrindo | A configuração fica congelada a partir daqui. |
+| abrindo → aberto | `counters.expected > 0`, contadores zerados, auditoria `cycle.open`. |
+| aberto → aberto (prazo) | Novo `endAt` posterior ao atual, auditoria `cycle.extend`. |
+| aberto → aberto (dispensa) | +1 em `waived`, atribuição pendente passa a dispensada na mesma requisição, justificativa com 5+ caracteres, sem avaliação enviada, auditoria `assignment.waive`. |
+| aberto → encerrado | `submitted + waived == expected` quando o ciclo exige todas as avaliações; auditoria `cycle.close`. |
+| encerrado → aberto | Sem publicação ativa, novo prazo futuro, auditoria `cycle.reopen`. |
+| encerrado → publicado | A publicação apontada ficou `complete` na mesma requisição, com versão +1, auditoria `cycle.publish`. |
+| publicado → publicado | Republicação: a anterior passa a `superseded`, auditoria `cycle.republish`. |
+| publicado → encerrado | Revogação: a publicação passa a `revoked` com justificativa, auditoria `cycle.revoke`. |
+
+## Contador de envios
+
+O aluno grava a avaliação e, no mesmo lote, atualiza o ciclo com `counters.submitted: increment(n)`, `lastSubmission` e `lastSubmissionAt`. As regras cruzam os dois documentos:
+
+- A avaliação enviada exige que o ciclo, depois da escrita, aponte para ela com `lastSubmissionAt == request.time`.
+- O ciclo só aceita o incremento quando a avaliação apontada foi gravada na mesma requisição pelo mesmo aluno. O incremento deve ser 1 no primeiro envio e 0 nos reenvios.
+
+O uso de `increment` faz as regras compararem com o valor atual do servidor. Envios simultâneos não falham por leitura defasada. Todo envio escreve no documento do ciclo, e as regras exigem `status == 'open'` e o prazo vigente no momento da gravação. Por isso, envio e encerramento ficam serializados. A suíte cobre envios disputando o encerramento: todo envio confirmado está armazenado, todo envio recusado não deixou resíduo, e o contador final coincide com as avaliações enviadas.
+
+O Firestore recomenda cerca de uma escrita por segundo por documento em regime sustentado. Turmas de 30 a 40 alunos ficam bem abaixo disso. Picos são absorvidos pelas novas tentativas do SDK.
+
+## Abertura retomável
+
+A abertura ocorre em três fases: congelar (`opening`), gravar participantes e atribuições em lotes de até 450 com ids determinísticos, e então passar a `open` com o total esperado. Se for interrompida, repetir a operação remove resíduos de outro retrato e regrava os mesmos ids. O teste interrompe após dois lotes e confirma 120 atribuições ao final.
+
+## Publicação consistente
+
+1. O navegador do servidor recalcula a apuração a partir dos documentos armazenados. Qualquer inconsistência de contadores, atribuições, versões de critério ou pendências bloqueia a publicação.
+2. Grava a publicação como `preparing`. Enquanto isso, nenhum aluno lê a publicação nem seus resultados.
+3. Grava resultados e panorama já filtrados pela visibilidade, moderação e mínimo de avaliações, com os comentários em ordem alfabética.
+4. Num único lote: publicação `complete`, ciclo apontando para ela e auditoria. Uma falha antes deste passo deixa a última versão completa visível, ou nenhuma.
+
+## Limites e custos medidos
+
+| Item | Valor |
+| --- | --- |
+| Critérios por ciclo | 10 |
+| Integrantes por projeto | 20 |
+| Comentários | 2.000 caracteres por campo |
+| Escritas por lote | 450 |
+| Leituras do painel do aluno (turma de 30) | ≈ 13 por visita |
+| Leituras da matriz de participação (turma de 30) | ≈ 157 por carregamento |
+| Leituras da apuração ou publicação | ≈ 130 + 1 por projeto |
+
+Cota diária do Spark: 50 mil leituras e 20 mil escritas. Um ciclo completo de 30 alunos consome cerca de 300 escritas (abertura 152, envios 120, publicação ~10). As telas carregam sob demanda, sem listeners globais, e oferecem o botão "Atualizar". As medições vêm do teste "custos de leitura" e da contagem das consultas das telas.
+
+## Hospedagem
+
+O build do Vite usa `base: /AvaliaIF/` e `HashRouter`, porque o GitHub Pages não reescreve rotas. O workflow [pages.yml](../.github/workflows/pages.yml) publica `frontend/dist` a cada push em `main`. A configuração Web do Firebase vem das variáveis do repositório `VITE_FIREBASE_*`. São valores públicos: a proteção está nas regras. O domínio `leobravoe.github.io` precisa constar nos domínios autorizados do Authentication.
