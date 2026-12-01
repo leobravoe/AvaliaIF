@@ -4,7 +4,8 @@ import { db } from '../../../config/firebase.ts'
 import { useAction, useAsync } from '../../../hooks/useAsync.ts'
 import { listStaffGrades, loadReviewInput, saveStaffGrade } from '../../../services/operations.ts'
 import { CriteriaRadar, DistributionChart, ScoreBars } from '../../../components/charts/index.tsx'
-import { Alert, Badge, Button, Card, Checkbox, Input, Spinner, Stat } from '../../../components/ui/index.tsx'
+import { Alert, Badge, Button, Card, Checkbox, Field, Input, Select, Spinner, Stat } from '../../../components/ui/index.tsx'
+import { AUDIENCE_LABELS, type AudienceFilter } from '../../../components/results/ResultView.tsx'
 import type { CycleContext } from './types.ts'
 
 const ResultsTab = ({ context }: { context: CycleContext }) => {
@@ -16,12 +17,16 @@ const ResultsTab = ({ context }: { context: CycleContext }) => {
   const action = useAction()
   const [compare, setCompare] = useState<string[]>([])
   const [gradeDraft, setGradeDraft] = useState<Record<string, string>>({})
+  const [audience, setAudience] = useState<AudienceFilter>('all')
   const scale = cycle.settings.scoreScale
   const composition = cycle.settings.academicComposition
 
   if (data.loading && !data.data) return <Spinner />
   if (data.error || !data.data) return <Alert tone="danger">{data.error}</Alert>
-  const { review, grades } = data.data
+  const { grades, audiences } = data.data
+  // Consistência e pendências sempre pela apuração completa; números pelo público escolhido.
+  const full = data.data.review
+  const review = (audience !== 'all' && audiences?.[audience]) || full
   const ranked = [...review.projects].sort((a, b) => (b.statistics?.average ?? -1) - (a.statistics?.average ?? -1))
   const best = ranked[0]?.statistics ? ranked[0] : null
   const evaluated = review.projects.filter((project) => project.statistics).length
@@ -34,8 +39,17 @@ const ResultsTab = ({ context }: { context: CycleContext }) => {
           ? 'O ciclo ainda está aberto; os números mudam com novos envios. Rascunhos não entram no cálculo.'
           : 'Calculados a partir das avaliações enviadas e válidas. A publicação aos alunos é feita na aba Publicação.'}
       </Alert>
-      {review.issues.length > 0 && (
-        <Alert tone="pending" title="Pontos de atenção na apuração"><ul className="list-disc pl-4">{review.issues.map((issue) => <li key={issue.code + issue.message}>{issue.message}</li>)}</ul></Alert>
+      {full.issues.length > 0 && (
+        <Alert tone="pending" title="Pontos de atenção na apuração"><ul className="list-disc pl-4">{full.issues.map((issue) => <li key={issue.code + issue.message}>{issue.message}</li>)}</ul></Alert>
+      )}
+      {audiences && (
+        <div className="flex flex-wrap items-end gap-3">
+          <Field label="Avaliações consideradas" hint={`${full.publicEvaluations} votos do público geral recebidos.`}>{(id, d) => (
+            <Select id={id} aria-describedby={d} value={audience} onChange={(e) => setAudience(e.target.value as AudienceFilter)}>
+              {(Object.keys(AUDIENCE_LABELS) as AudienceFilter[]).map((key) => <option key={key} value={key}>{AUDIENCE_LABELS[key]}</option>)}
+            </Select>
+          )}</Field>
+        </div>
       )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Nota média geral" value={formatScore(review.classStatistics?.average)} hint="Média entre projetos" />

@@ -86,6 +86,8 @@ interface CycleSettings {
   scoreScale: number
   minEvaluationsForDisclosure: number
   academicComposition: AcademicComposition
+  /** Permite que qualquer aluno @aluno.ifsc.edu.br (público geral) avalie os projetos. Ausente = falso. */
+  publicVoting?: boolean
 }
 
 interface CycleCounters {
@@ -271,31 +273,74 @@ interface AcademicGrade {
 }
 
 /** Resultado de um projeto divulgado aos seus autores. Não contém dados de avaliadores. */
-interface PublishedProjectResult<T = TimestampLike> {
-  projectId: string
-  projectTitle: string
-  teamName: string
-  audienceEmails: string[]
-  version: number
+/** Origem da avaliação: aluno da turma (atribuição obrigatória) ou público geral (voto opcional). */
+type EvaluationAudience = 'class' | 'public'
+
+/** Números e comentários de um projeto para um público. */
+interface AudienceResult {
   statistics: Statistics | null
   criterionAverages: Record<string, number | null>
   distribution: DistributionBucket[]
   strengths: string[]
   improvements: string[]
   withheld: boolean
+}
+
+/** Resultado de um projeto divulgado aos seus autores. Não contém dados de avaliadores. */
+interface PublishedProjectResult<T = TimestampLike> extends AudienceResult {
+  projectId: string
+  projectTitle: string
+  teamName: string
+  audienceEmails: string[]
+  version: number
+  /** Recortes por público; presente quando o ciclo aceita votos do público geral. */
+  byAudience?: Partial<Record<EvaluationAudience, AudienceResult>> | null
   academic: AcademicGrade | null
   createdAt: T
 }
 
-interface PublishedOverview<T = TimestampLike> {
-  version: number
-  visibility: ResultsVisibility
+interface OverviewAudience {
   classAverage: number | null
   classCriterionAverages: Record<string, number | null>
   projectsEvaluated: number
   /** Presente somente no modo compartilhado. */
   projects: Array<{ projectId: string; title: string; teamName: string; average: number | null; rank: number | null }>
+}
+
+interface PublishedOverview<T = TimestampLike> extends OverviewAudience {
+  version: number
+  visibility: ResultsVisibility
+  byAudience?: Partial<Record<EvaluationAudience, OverviewAudience>> | null
   createdAt: T
+}
+
+/** Cópia pública do projeto para o público geral, sem e-mails dos integrantes. */
+interface PublicProjectDoc<T = TimestampLike> {
+  title: string
+  description: string
+  teamName: string
+  imageUrl: string
+  repositoryUrl: string
+  applicationUrl: string
+  videoUrl: string
+  instructions: string
+  order: number
+  updatedAt: T
+}
+
+/** Voto opcional de um aluno de fora da turma. Id: pub__{projectId}__{email}. */
+interface PublicEvaluationDoc<T = TimestampLike> {
+  projectId: string
+  evaluatorEmail: string
+  evaluatorUid: string
+  status: 'submitted'
+  scores: Scores
+  feedback: Feedback
+  criteriaVersion: number
+  revision: number
+  submittedAt: T
+  createdAt: T
+  updatedAt: T
 }
 
 interface AuditLogDoc<T = TimestampLike> {
@@ -351,6 +396,11 @@ export type {
   AcademicGrade,
   PublishedProjectResult,
   PublishedOverview,
+  EvaluationAudience,
+  AudienceResult,
+  OverviewAudience,
+  PublicProjectDoc,
+  PublicEvaluationDoc,
   AuditLogDoc,
   TemplateDoc,
 }

@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Dices } from 'lucide-react'
-import { type CycleSettings, type ReviewEvaluation, buildPreview, formatScore, planOpening, simulateEvaluations } from '@avaliaif/shared'
+import { type CycleSettings, type ReviewEvaluation, buildPreview, formatScore, pickAudience, pickOverview, planOpening, simulateEvaluations, simulatePublicVotes } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useAction, useAsync } from '../../../hooks/useAsync.ts'
 import { listAssignments, listModeration, listStaffGrades, loadReviewInput } from '../../../services/operations.ts'
 import { ScoreBars } from '../../../components/charts/index.tsx'
-import { OverviewTable, ResultView } from '../../../components/results/ResultView.tsx'
+import { AUDIENCE_LABELS, type AudienceFilter, PublishedResults } from '../../../components/results/ResultView.tsx'
 import { Alert, Button, Card, Field, Select, Spinner, Stat } from '../../../components/ui/index.tsx'
 import { exportPdf } from '../../../utils/exporters.ts'
 import { projectReportSections } from '../../../utils/projectReport.ts'
@@ -31,6 +31,8 @@ const PreviewTab = ({ context }: { context: CycleContext }) => {
   const [completion, setCompletion] = useState(1)
   const [visibility, setVisibility] = useState(cycle.settings.resultsVisibility)
   const [projectId, setProjectId] = useState('')
+  const [audience, setAudience] = useState<AudienceFilter>('all')
+  const publicVoting = cycle.settings.publicVoting === true
   const action = useAction()
 
   const data = useAsync(async () => {
@@ -42,7 +44,10 @@ const PreviewTab = ({ context }: { context: CycleContext }) => {
       ])
       return {
         assignments: input.assignments.map((item) => ({ id: item.id, projectId: item.projectId, participantEmail: item.participantEmail, status: item.status })),
-        evaluations: input.evaluations.map((item): ReviewEvaluation => ({ id: item.id, projectId: item.projectId, status: item.status, scores: item.scores, feedback: item.feedback, criteriaVersion: item.criteriaVersion })),
+        evaluations: [
+          ...input.evaluations.map((item): ReviewEvaluation => ({ id: item.id, projectId: item.projectId, status: item.status, scores: item.scores, feedback: item.feedback, criteriaVersion: item.criteriaVersion, audience: 'class' })),
+          ...input.publicEvaluations.map((item): ReviewEvaluation => ({ id: item.id, projectId: item.projectId, status: item.status, scores: item.scores, feedback: item.feedback, criteriaVersion: item.criteriaVersion, audience: 'public' })),
+        ],
         moderation,
         grades: Object.fromEntries(Object.entries(grades).map(([id, grade]) => [id, grade.grade])),
       }
@@ -55,14 +60,17 @@ const PreviewTab = ({ context }: { context: CycleContext }) => {
 
   const preview = useMemo(() => {
     if (!data.data) return null
-    const evaluations = data.data.evaluations ?? simulateEvaluations({
-      seed,
-      criteria: cycle.criteria,
-      criteriaVersion: cycle.criteriaVersion,
-      assignments: data.data.assignments.filter((item) => item.status === 'pending'),
-      allowComments: cycle.settings.allowComments,
-      completion,
-    })
+    const evaluations = data.data.evaluations ?? [
+      ...simulateEvaluations({
+        seed,
+        criteria: cycle.criteria,
+        criteriaVersion: cycle.criteriaVersion,
+        assignments: data.data.assignments.filter((item) => item.status === 'pending'),
+        allowComments: cycle.settings.allowComments,
+        completion,
+      }),
+      ...(publicVoting ? simulatePublicVotes({ seed, criteria: cycle.criteria, criteriaVersion: cycle.criteriaVersion, projectIds: projects.map((project) => project.id) }) : []),
+    ]
     return buildPreview({
       criteria: cycle.criteria,
       criteriaVersion: cycle.criteriaVersion,
@@ -73,11 +81,13 @@ const PreviewTab = ({ context }: { context: CycleContext }) => {
       moderation: data.data.moderation,
       staffGrades: data.data.grades,
     })
-  }, [data.data, seed, completion, visibility, cycle, projects])
+  }, [data.data, seed, completion, visibility, cycle, projects, publicVoting])
 
   const scale = cycle.settings.scoreScale
   const selected = preview?.results.find((result) => result.projectId === (projectId || preview.results[0]?.projectId))
-  const ranked = preview ? [...preview.review.projects].sort((a, b) => (b.statistics?.average ?? -1) - (a.statistics?.average ?? -1)) : []
+  const shownReview = preview ? (audience !== 'all' && preview.audiences?.[audience]) || preview.review : null
+  const ranked = shownReview ? [...shownReview.projects].sort((a, b) => (b.statistics?.average ?? -1) - (a.statistics?.average ?? -1)) : []
+  const publicCount = preview?.review.publicEvaluations ?? 0
 
   return (
     <div className="space-y-6">
@@ -124,16 +134,25 @@ const PreviewTab = ({ context }: { context: CycleContext }) => {
             <Alert tone="info" title="Situação da apuração"><ul className="list-disc pl-4">{preview.review.issues.map((issue) => <li key={issue.code + issue.message}>{issue.message}</li>)}</ul></Alert>
           )}
           <section aria-labelledby="visao-servidor" className="space-y-4">
-            <h2 id="visao-servidor" className="text-lg font-semibold">Visão do servidor</h2>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              <h2 id="visao-servidor" className="text-lg font-semibold">Visão do servidor</h2>
+              {preview.audiences && (
+                <Field label="Avaliações consideradas">{(id) => (
+                  <Select id={id} value={audience} onChange={(e) => setAudience(e.target.value as AudienceFilter)}>
+                    {(Object.keys(AUDIENCE_LABELS) as AudienceFilter[]).map((key) => <option key={key} value={key}>{AUDIENCE_LABELS[key]}</option>)}
+                  </Select>
+                )}</Field>
+              )}
+            </div>
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Stat label="Nota média geral" value={formatScore(preview.review.classStatistics?.average)} hint="Média entre projetos" />
+              <Stat label="Nota média geral" value={formatScore(shownReview!.classStatistics?.average)} hint="Média entre projetos" />
               <Stat label="Maior média" value={formatScore(ranked[0]?.statistics?.average)} hint={ranked[0]?.statistics ? ranked[0].title : undefined} />
-              <Stat label="Projetos avaliados" value={preview.review.projects.filter((project) => project.statistics).length} hint={`de ${preview.review.projects.length}`} />
-              <Stat label="Avaliações" value={`${preview.counters.submitted}/${preview.counters.expected}`} hint={preview.counters.waived ? `${preview.counters.waived} dispensadas` : undefined} />
+              <Stat label="Projetos avaliados" value={shownReview!.projects.filter((project) => project.statistics).length} hint={`de ${shownReview!.projects.length}`} />
+              <Stat label="Avaliações da turma" value={`${preview.counters.submitted}/${preview.counters.expected}`} hint={[preview.counters.waived ? `${preview.counters.waived} dispensadas` : '', publicCount ? `+ ${publicCount} votos do público geral` : ''].filter(Boolean).join(' · ') || undefined} />
             </div>
             <div className="grid gap-6 lg:grid-cols-2">
               <ScoreBars title="Desempenho dos projetos" description={`Média ponderada de cada projeto, escala 0 a ${scale}.`} max={scale} data={ranked.map((project) => ({ label: project.title, value: project.statistics?.average ?? null }))} />
-              <ScoreBars title="Desempenho médio por critério" description="Média da turma em cada critério." max={scale} data={cycle.criteria.map((criterion) => ({ label: criterion.name, value: preview.review.classCriterionAverages[criterion.id] ?? null }))} />
+              <ScoreBars title="Desempenho médio por critério" description="Média da turma em cada critério." max={scale} data={cycle.criteria.map((criterion) => ({ label: criterion.name, value: shownReview!.classCriterionAverages[criterion.id] ?? null }))} />
             </div>
           </section>
 
@@ -152,20 +171,19 @@ const PreviewTab = ({ context }: { context: CycleContext }) => {
             {selected && (
               <div className="rounded-2xl border-2 border-dashed border-amber-300 p-4">
                 <p className="mb-4 text-xs font-semibold uppercase tracking-wide text-amber-800">Prévia — não publicada</p>
-                <ResultView
-                  result={selected}
+                <PublishedResults
+                  results={[selected]}
                   overview={preview.overview}
                   criteria={cycle.criteria}
                   scale={scale}
-                  downloading={action.busy === 'pdf'}
-                  onDownloadPdf={() => void action.run('pdf', () => exportPdf(
-                    `${selected.projectTitle} (prévia)`,
-                    `${cycle.title} · ${turma.name} · ${source === 'simulated' ? 'SIMULAÇÃO — dados fictícios' : 'prévia não publicada'}`,
-                    projectReportSections(selected, preview.overview, cycle.criteria, scale, projects.find((project) => project.id === selected.projectId)?.memberNames ?? []),
-                    `previa-${selected.projectTitle}`,
+                  downloading={action.busy === 'pdf' ? selected.projectId : null}
+                  onDownloadPdf={(result, chosen) => void action.run('pdf', () => exportPdf(
+                    `${result.projectTitle} (prévia)`,
+                    `${cycle.title} · ${turma.name} · ${source === 'simulated' ? 'SIMULAÇÃO — dados fictícios' : 'prévia não publicada'}${chosen === 'all' ? '' : ` · ${AUDIENCE_LABELS[chosen]}`}`,
+                    projectReportSections({ ...result, ...pickAudience(result, chosen) }, pickOverview(preview.overview, chosen), cycle.criteria, scale, projects.find((project) => project.id === result.projectId)?.memberNames ?? []),
+                    `previa-${result.projectTitle}`,
                   ))}
                 />
-                {preview.overview && <OverviewTable overview={preview.overview} />}
               </div>
             )}
           </section>

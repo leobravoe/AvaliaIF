@@ -29,7 +29,7 @@ const ReportsTab = ({ context }: { context: CycleContext }) => {
 
   if (data.loading && !data.data) return <Spinner />
   if (data.error || !data.data) return <Alert tone="danger">{data.error}</Alert>
-  const { review, assignments, evaluations, participants, publications, moderation, grades, projects } = data.data
+  const { review, assignments, evaluations, publicEvaluations, audiences, participants, publications, moderation, grades, projects } = data.data
   const base = `${turma.name}-${cycle.title}`
   const criteria = cycle.criteria
   const scale = cycle.settings.scoreScale
@@ -39,12 +39,20 @@ const ReportsTab = ({ context }: { context: CycleContext }) => {
 
   const consolidated: Table = {
     name: 'Notas consolidadas',
-    headers: ['Projeto', 'Equipe', 'Avaliações', 'Média', 'Mediana', 'Desvio padrão', 'Mínima', 'Máxima', ...(cycle.settings.academicComposition.enabled ? ['Nota do servidor'] : [])],
-    rows: review.projects.map((project) => [
-      project.title, project.teamName, project.statistics?.validEvaluations ?? 0, round(project.statistics?.average), round(project.statistics?.median),
-      round(project.statistics?.standardDeviation), round(project.statistics?.minimum), round(project.statistics?.maximum),
-      ...(cycle.settings.academicComposition.enabled ? [grades[project.projectId]?.grade ?? null] : []),
-    ]),
+    headers: [
+      'Projeto', 'Equipe', 'Avaliações', 'Média', 'Mediana', 'Desvio padrão', 'Mínima', 'Máxima',
+      ...(audiences ? ['Avaliações da turma', 'Média da turma', 'Votos do público geral', 'Média do público geral'] : []),
+      ...(cycle.settings.academicComposition.enabled ? ['Nota do servidor'] : []),
+    ],
+    rows: review.projects.map((project) => {
+      const ofAudience = (audience: 'class' | 'public') => audiences?.[audience].projects.find((item) => item.projectId === project.projectId)?.statistics
+      return [
+        project.title, project.teamName, project.statistics?.validEvaluations ?? 0, round(project.statistics?.average), round(project.statistics?.median),
+        round(project.statistics?.standardDeviation), round(project.statistics?.minimum), round(project.statistics?.maximum),
+        ...(audiences ? [ofAudience('class')?.validEvaluations ?? 0, round(ofAudience('class')?.average), ofAudience('public')?.validEvaluations ?? 0, round(ofAudience('public')?.average)] : []),
+        ...(cycle.settings.academicComposition.enabled ? [grades[project.projectId]?.grade ?? null] : []),
+      ]
+    }),
   }
   const byCriterion: Table = {
     name: 'Notas por critério',
@@ -77,9 +85,9 @@ const ReportsTab = ({ context }: { context: CycleContext }) => {
   }
   const individual: Table = {
     name: 'Avaliações individuais',
-    headers: ['Projeto', 'Avaliador', 'E-mail', 'Situação', 'Enviada em', 'Revisão', ...criteria.map((item) => item.name), 'Nota ponderada', 'Pontos positivos', 'Sugestões'],
-    rows: evaluations.map((item) => [
-      titleOf.get(item.projectId) ?? item.projectId, nameOf.get(item.evaluatorEmail) ?? '', item.evaluatorEmail, item.status === 'submitted' ? 'Enviada' : 'Rascunho',
+    headers: ['Projeto', 'Origem', 'Avaliador', 'E-mail', 'Situação', 'Enviada em', 'Revisão', ...criteria.map((item) => item.name), 'Nota ponderada', 'Pontos positivos', 'Sugestões'],
+    rows: [...evaluations.map((item) => ({ ...item, origin: 'Turma' })), ...publicEvaluations.map((item) => ({ ...item, origin: 'Público geral' }))].map((item) => [
+      titleOf.get(item.projectId) ?? item.projectId, item.origin, nameOf.get(item.evaluatorEmail) ?? '', item.evaluatorEmail, item.status === 'submitted' ? 'Enviada' : 'Rascunho',
       formatDateTime(item.submittedAt), item.revision, ...criteria.map((criterion) => item.scores[criterion.id] ?? null),
       round(weightedScore(item.scores, criteria, scale)), item.feedback.strengths, item.feedback.improvements,
     ]),

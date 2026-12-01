@@ -3,7 +3,7 @@ import { formatScore, weightedScore } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useActor } from '../../../contexts/AuthContext.tsx'
 import { useAction, useAsync } from '../../../hooks/useAsync.ts'
-import { listEvaluations, listModeration, moderateEvaluation } from '../../../services/operations.ts'
+import { listEvaluations, listModeration, listPublicEvaluations, moderateEvaluation } from '../../../services/operations.ts'
 import { Alert, Badge, Card, Checkbox, Empty, Field, Input, Select, Spinner } from '../../../components/ui/index.tsx'
 import { formatDateTime } from '../../../utils/format.ts'
 import type { CycleContext } from './types.ts'
@@ -12,12 +12,23 @@ const EvaluationsTab = ({ context }: { context: CycleContext }) => {
   const actor = useActor()
   const { classId, cycleId, cycle, projects, members } = context
   const data = useAsync(async () => {
-    const [evaluations, moderation] = await Promise.all([listEvaluations(db, classId, cycleId), listModeration(db, classId, cycleId)])
-    return { evaluations, moderation }
+    const [evaluations, publicEvaluations, moderation] = await Promise.all([
+      listEvaluations(db, classId, cycleId),
+      listPublicEvaluations(db, classId, cycleId),
+      listModeration(db, classId, cycleId),
+    ])
+    return {
+      evaluations: [
+        ...evaluations.map((item) => ({ ...item, audience: 'class' as const })),
+        ...publicEvaluations.map((item) => ({ ...item, audience: 'public' as const })),
+      ],
+      moderation,
+    }
   }, [classId, cycleId])
   const action = useAction()
   const [project, setProject] = useState('')
   const [status, setStatus] = useState('submitted')
+  const [origin, setOrigin] = useState('')
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const canModerate = cycle.status === 'closed' || cycle.status === 'published'
   const projectTitle = new Map(projects.map((item) => [item.id, item.title]))
@@ -25,7 +36,7 @@ const EvaluationsTab = ({ context }: { context: CycleContext }) => {
 
   if (data.loading && !data.data) return <Spinner />
   const evaluations = (data.data?.evaluations ?? [])
-    .filter((item) => (!project || item.projectId === project) && (!status || item.status === status))
+    .filter((item) => (!project || item.projectId === project) && (!status || item.status === status) && (!origin || item.audience === origin))
     .sort((a, b) => a.projectId.localeCompare(b.projectId) || a.evaluatorEmail.localeCompare(b.evaluatorEmail))
 
   const toggle = (id: string, key: 'hideStrengths' | 'hideImprovements', value: boolean) => {
@@ -52,6 +63,15 @@ const EvaluationsTab = ({ context }: { context: CycleContext }) => {
             {projects.map((item) => <option key={item.id} value={item.id}>{item.title}</option>)}
           </Select>
         )}</Field>
+        {(data.data?.evaluations ?? []).some((item) => item.audience === 'public') && (
+          <Field label="Origem">{(id) => (
+            <Select id={id} value={origin} onChange={(e) => setOrigin(e.target.value)}>
+              <option value="">Turma e público geral</option>
+              <option value="class">Alunos da turma</option>
+              <option value="public">Público geral</option>
+            </Select>
+          )}</Field>
+        )}
         <Field label="Situação">{(id) => (
           <Select id={id} value={status} onChange={(e) => setStatus(e.target.value)}>
             <option value="submitted">Enviadas</option>
@@ -71,7 +91,7 @@ const EvaluationsTab = ({ context }: { context: CycleContext }) => {
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <p className="font-semibold">{projectTitle.get(evaluation.projectId) ?? evaluation.projectId}</p>
-                      <p className="text-xs text-slate-500">Avaliador: {nameOf.get(evaluation.evaluatorEmail) ?? evaluation.evaluatorEmail} · {evaluation.submittedAt ? `enviada em ${formatDateTime(evaluation.submittedAt)}` : `atualizada em ${formatDateTime(evaluation.updatedAt)}`} · revisão {evaluation.revision}</p>
+                      <p className="text-xs text-slate-500">{evaluation.audience === 'public' && <Badge tone="info">Público geral</Badge>} Avaliador: {nameOf.get(evaluation.evaluatorEmail) ?? evaluation.evaluatorEmail} · {evaluation.submittedAt ? `enviada em ${formatDateTime(evaluation.submittedAt)}` : `atualizada em ${formatDateTime(evaluation.updatedAt)}`} · revisão {evaluation.revision}</p>
                     </div>
                     <div className="flex items-center gap-2">
                       <Badge tone={evaluation.status === 'submitted' ? 'success' : 'pending'}>{evaluation.status === 'submitted' ? 'Enviada' : 'Rascunho'}</Badge>

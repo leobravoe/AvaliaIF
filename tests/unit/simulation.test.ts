@@ -56,3 +56,41 @@ describe('prévia em memória', () => {
     expect(shared.overview!.projects).toHaveLength(4)
   })
 })
+
+describe('votos do público geral', () => {
+  it('entram na apuração completa, não nos contadores, e geram recortes por público', async () => {
+    const { simulatePublicVotes, pickAudience } = await import('@avaliaif/shared')
+    const classVotes = simulateEvaluations({ seed: 3, criteria: DEFAULT_CRITERIA, criteriaVersion: 1, assignments: plan.assignments })
+    const publicVotes = simulatePublicVotes({ seed: 3, criteria: DEFAULT_CRITERIA, criteriaVersion: 1, projectIds: projects.map((p) => p.id), visitors: 10 })
+    expect(publicVotes.length).toBeGreaterThan(0)
+    const preview = buildPreview({
+      criteria: DEFAULT_CRITERIA,
+      criteriaVersion: 1,
+      projects,
+      assignments: plan.assignments.map((item) => ({ id: item.id, projectId: item.projectId, status: 'pending' as const })),
+      settings: { ...DEFAULT_SETTINGS, minEvaluationsForDisclosure: 1 },
+      evaluations: [...classVotes, ...publicVotes],
+    })
+    expect(preview.review.issues).toEqual([])
+    expect(preview.counters.submitted).toBe(classVotes.length)
+    expect(preview.review.publicEvaluations).toBe(publicVotes.length)
+    const result = preview.results[0]!
+    const all = result.statistics!.validEvaluations
+    const cls = pickAudience(result, 'class').statistics!.validEvaluations
+    const pub = pickAudience(result, 'public').statistics?.validEvaluations ?? 0
+    expect(cls + pub).toBe(all)
+    expect(JSON.stringify(preview.results)).not.toMatch(/visitante|pub__/)
+    expect(preview.overview!.byAudience!.public!.projectsEvaluated).toBeGreaterThan(0)
+  })
+
+  it('sem votos do público geral, não há recortes', () => {
+    const classVotes = simulateEvaluations({ seed: 3, criteria: DEFAULT_CRITERIA, criteriaVersion: 1, assignments: plan.assignments })
+    const preview = buildPreview({
+      criteria: DEFAULT_CRITERIA, criteriaVersion: 1, projects,
+      assignments: plan.assignments.map((item) => ({ id: item.id, projectId: item.projectId, status: 'pending' as const })),
+      settings: DEFAULT_SETTINGS, evaluations: classVotes,
+    })
+    expect(preview.audiences).toBeUndefined()
+    expect(preview.results[0]!.byAudience).toBeNull()
+  })
+})

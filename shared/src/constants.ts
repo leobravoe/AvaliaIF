@@ -48,6 +48,7 @@ const DEFAULT_SETTINGS: CycleSettings = {
   scoreScale: 10,
   minEvaluationsForDisclosure: 3,
   academicComposition: { enabled: false, peerWeight: 0.4, publishToStudents: false },
+  publicVoting: false,
 }
 
 /** Orientação exibida ao aluno em cada critério padrão (campo "Descrição para o aluno"). */

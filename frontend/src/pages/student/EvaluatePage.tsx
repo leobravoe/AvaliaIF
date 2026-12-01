@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
-import { MAX_FEEDBACK_LENGTH, assignmentIdFor, formatScore, rubricLabel, weightedScore, withDefaultDescriptions } from '@avaliaif/shared'
+import type { Timestamp } from 'firebase/firestore'
+import { type CycleDoc, type Feedback, type Scores, MAX_FEEDBACK_LENGTH, assignmentIdFor, formatScore, rubricLabel, weightedScore, withDefaultDescriptions } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useActor } from '../../contexts/AuthContext.tsx'
-import { useAction } from '../../hooks/useAsync.ts'
-import { saveEvaluation } from '../../services/operations.ts'
-import { PageHeader } from '../../components/layout/Shell.tsx'
+import { useAction, useAsync } from '../../hooks/useAsync.ts'
+import { loadPublicCycle, publicEvaluationId, saveEvaluation, savePublicEvaluation } from '../../services/operations.ts'
+import { type Crumb, PageHeader } from '../../components/layout/Shell.tsx'
 import { Alert, Badge, Button, Card, Field, Spinner, Textarea } from '../../components/ui/index.tsx'
 import { formatDateTime } from '../../utils/format.ts'
 import { useStudentCycle } from './StudentCyclePage.tsx'
@@ -38,25 +39,49 @@ const writeLocal = (id: string, draft: LocalDraft | null) => {
   }
 }
 
-const EvaluatePage = () => {
-  const { classId = '', cycleId = '', projectId = '' } = useParams()
-  const actor = useActor()
-  const navigate = useNavigate()
-  const data = useStudentCycle(classId, cycleId)
+interface ProjectInfo {
+  title: string
+  teamName: string
+  description: string
+  imageUrl: string
+  repositoryUrl: string
+  applicationUrl: string
+  videoUrl: string
+  instructions: string
+}
+
+interface SavedEvaluation {
+  status: 'draft' | 'submitted'
+  scores: Scores
+  feedback: Feedback
+  revision: number
+  updatedAt: Timestamp
+}
+
+interface EvaluationScreenProps {
+  storageId: string
+  cycle: CycleDoc<Timestamp>
+  project: ProjectInfo
+  evaluation: SavedEvaluation | undefined
+  crumbs: Crumb[]
+  /** Público geral: voto sempre enviado, sem rascunho no servidor. */
+  allowDraft: boolean
+  note?: string
+  save: (input: { scores: Scores; feedback: Feedback; submit: boolean }) => Promise<void>
+  afterSubmit: () => void
+  reload: () => Promise<void>
+}
+
+/** Formulário de avaliação comum à turma (atribuições) e ao público geral (votos opcionais). */
+const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allowDraft, note, save, afterSubmit, reload }: EvaluationScreenProps) => {
   const action = useAction()
-  const assignmentId = assignmentIdFor(projectId, actor.email)
   const [form, setForm] = useState<LocalDraft | null>(null)
   const [dirty, setDirty] = useState(false)
   const [serverSavedAt, setServerSavedAt] = useState<number | null>(null)
 
-  const assignment = data.data?.assignments.find((item) => item.id === assignmentId)
-  const evaluation = data.data?.evaluations.find((item) => item.id === assignmentId)
-  const project = data.data?.projects.find((item) => item.id === projectId)
-  const cycle = data.data?.cycle
-
   useEffect(() => {
-    if (!data.data || form) return
-    const local = readLocal(assignmentId)
+    if (form) return
+    const local = readLocal(storageId)
     const serverTime = evaluation?.updatedAt?.toMillis() ?? 0
     if (local && local.savedAt > serverTime) {
       setForm(local)
@@ -70,11 +95,11 @@ const EvaluatePage = () => {
       })
     }
     setServerSavedAt(serverTime || null)
-  }, [data.data, evaluation, assignmentId, form])
+  }, [evaluation, storageId, form])
 
   useEffect(() => {
-    if (form && dirty) writeLocal(assignmentId, { ...form, savedAt: Date.now() })
-  }, [form, dirty, assignmentId])
+    if (form && dirty) writeLocal(storageId, { ...form, savedAt: Date.now() })
+  }, [form, dirty, storageId])
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault() }
@@ -83,7 +108,7 @@ const EvaluatePage = () => {
   }, [dirty])
 
   const parsed = useMemo(() => {
-    if (!form || !cycle) return { scores: {} as Record<string, number>, errors: {} as Record<string, string> }
+    if (!form) return { scores: {} as Record<string, number>, errors: {} as Record<string, string> }
     const scores: Record<string, number> = {}
     const errors: Record<string, string> = {}
     for (const criterion of cycle.criteria) {
@@ -96,11 +121,6 @@ const EvaluatePage = () => {
     return { scores, errors }
   }, [form, cycle])
 
-  if (data.loading && !data.data) return <Spinner />
-  if (data.error || !data.data || !cycle) return <Alert tone="danger">{data.error ?? 'Ciclo não encontrado.'}</Alert>
-  if (!project || !assignment || assignment.status !== 'pending') {
-    return <Alert tone="danger" title="Avaliação indisponível">Este projeto não está entre as suas avaliações obrigatórias neste ciclo (ou a avaliação foi dispensada). <Link className="underline" to={`/aluno/turmas/${classId}/ciclos/${cycleId}`}>Voltar ao painel</Link></Alert>
-  }
   if (!form) return <Spinner />
 
   const now = Date.now()
@@ -114,25 +134,26 @@ const EvaluatePage = () => {
   const update = (patch: Partial<LocalDraft>) => { setForm({ ...form, ...patch }); setDirty(true) }
 
   const persist = (submit: boolean) => action.run(submit ? 'submit' : 'draft', async () => {
-    await saveEvaluation(db, actor, classId, cycleId, assignmentId, {
+    await save({
       scores: parsed.scores,
       feedback: { strengths: cycle.settings.allowComments ? form.strengths : '', improvements: cycle.settings.allowComments ? form.improvements : '' },
       submit,
     })
-    writeLocal(assignmentId, null)
+    writeLocal(storageId, null)
     setDirty(false)
     setServerSavedAt(Date.now())
-    await data.reload()
-    if (submit) navigate(`/aluno/turmas/${classId}/ciclos/${cycleId}`)
+    await reload()
+    if (submit) afterSubmit()
   }, submit ? 'Avaliação enviada.' : 'Rascunho salvo no servidor. Ele ainda não conta como avaliação concluída.')
 
   return (
     <>
       <PageHeader
-        crumbs={[{ label: 'Minhas turmas', to: '/aluno' }, { label: cycle.title, to: `/aluno/turmas/${classId}/ciclos/${cycleId}` }, { label: project.title }]}
+        crumbs={crumbs}
         title={project.title}
         subtitle={<span className="flex flex-wrap items-center gap-2">{project.teamName} <Badge tone={submitted ? 'success' : evaluation ? 'pending' : 'neutral'}>{submitted ? `Enviada (revisão ${evaluation!.revision})` : evaluation ? 'Rascunho' : 'Não iniciada'}</Badge></span>}
       />
+      {note && <div className="mb-6"><Alert tone="info">{note}</Alert></div>}
       <div className="grid gap-6 lg:grid-cols-[1fr_2fr]">
         <Card title="Sobre o projeto">
           {project.imageUrl && <img src={project.imageUrl} alt="" className="mb-3 max-h-48 w-full rounded-lg object-cover" referrerPolicy="no-referrer" />}
@@ -189,7 +210,7 @@ const EvaluatePage = () => {
           {action.notice && <Alert tone="success">{action.notice}</Alert>}
           {editable && (
             <div className="flex flex-wrap items-center gap-2">
-              {!submitted && <Button variant="secondary" busy={action.busy === 'draft'} disabled={hasErrors} onClick={() => void persist(false)}>Salvar rascunho</Button>}
+              {allowDraft && !submitted && <Button variant="secondary" busy={action.busy === 'draft'} disabled={hasErrors} onClick={() => void persist(false)}>Salvar rascunho</Button>}
               <Button type="submit" busy={action.busy === 'submit'} disabled={!complete || hasErrors || feedbackMissing}>{submitted ? 'Salvar alterações' : 'Enviar avaliação'}</Button>
               <span className="text-xs text-slate-500">
                 {hasErrors ? 'Corrija as notas fora do intervalo.' : !complete ? 'Preencha todos os critérios para enviar.' : feedbackMissing ? 'Preencha os comentários obrigatórios.' : serverSavedAt ? `Última gravação no servidor: ${new Date(serverSavedAt).toLocaleString('pt-BR')}` : 'Ainda não salvo no servidor.'}
@@ -202,4 +223,69 @@ const EvaluatePage = () => {
   )
 }
 
+/** Avaliação obrigatória de um aluno da turma. */
+const EvaluatePage = () => {
+  const { classId = '', cycleId = '', projectId = '' } = useParams()
+  const actor = useActor()
+  const navigate = useNavigate()
+  const data = useStudentCycle(classId, cycleId)
+  const assignmentId = assignmentIdFor(projectId, actor.email)
+
+  if (data.loading && !data.data) return <Spinner />
+  if (data.error || !data.data) return <Alert tone="danger">{data.error ?? 'Ciclo não encontrado.'}</Alert>
+  const { cycle } = data.data
+  const assignment = data.data.assignments.find((item) => item.id === assignmentId)
+  const evaluation = data.data.evaluations.find((item) => item.id === assignmentId)
+  const project = data.data.projects.find((item) => item.id === projectId)
+  if (!project || !assignment || assignment.status !== 'pending') {
+    return <Alert tone="danger" title="Avaliação indisponível">Este projeto não está entre as suas avaliações obrigatórias neste ciclo (ou a avaliação foi dispensada). <Link className="underline" to={`/aluno/turmas/${classId}/ciclos/${cycleId}`}>Voltar ao painel</Link></Alert>
+  }
+  return (
+    <EvaluationScreen
+      storageId={assignmentId}
+      cycle={cycle}
+      project={project}
+      evaluation={evaluation}
+      crumbs={[{ label: 'Minhas turmas', to: '/aluno' }, { label: cycle.title, to: `/aluno/turmas/${classId}/ciclos/${cycleId}` }, { label: project.title }]}
+      allowDraft
+      save={(input) => saveEvaluation(db, actor, classId, cycleId, assignmentId, input)}
+      afterSubmit={() => navigate(`/aluno/turmas/${classId}/ciclos/${cycleId}`)}
+      reload={data.reload}
+    />
+  )
+}
+
+/** Voto opcional do público geral. Alunos da turma são levados à avaliação obrigatória. */
+const PublicEvaluatePage = () => {
+  const { classId = '', cycleId = '', projectId = '' } = useParams()
+  const actor = useActor()
+  const navigate = useNavigate()
+  const data = useAsync(() => loadPublicCycle(db, actor, classId, cycleId), [classId, cycleId, actor.email])
+  const backTo = `/aluno/publico/${classId}/${cycleId}`
+
+  if (data.loading && !data.data) return <Spinner />
+  if (data.error || !data.data) return <Alert tone="danger" title="Ciclo indisponível">{data.error ?? 'Ciclo não encontrado.'} Este link só funciona quando o servidor libera a votação para o público geral.</Alert>
+  if (data.data.member) return <Navigate to={`/aluno/turmas/${classId}/ciclos/${cycleId}/avaliar/${projectId}`} replace />
+  const { cycle } = data.data
+  const project = data.data.projects.find((item) => item.id === projectId)
+  const id = publicEvaluationId(projectId, actor.email)
+  const evaluation = data.data.evaluations.find((item) => item.id === id)
+  if (!project) return <Alert tone="danger" title="Projeto não encontrado">Este projeto não está disponível para votação. <Link className="underline" to={backTo}>Ver os projetos</Link></Alert>
+  return (
+    <EvaluationScreen
+      storageId={id}
+      cycle={cycle}
+      project={project}
+      evaluation={evaluation}
+      crumbs={[{ label: cycle.title, to: backTo }, { label: project.title }]}
+      allowDraft={false}
+      note="Você está avaliando como público geral. Seu voto é opcional e anônimo para a equipe. Integrantes do projeto não podem votar nele."
+      save={(input) => savePublicEvaluation(db, actor, classId, cycleId, projectId, input)}
+      afterSubmit={() => navigate(backTo)}
+      reload={data.reload}
+    />
+  )
+}
+
 export default EvaluatePage
+export { PublicEvaluatePage }

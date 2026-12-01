@@ -1,6 +1,9 @@
 import { academicGrade } from './calc.ts'
 import type {
   AcademicComposition,
+  AudienceResult,
+  EvaluationAudience,
+  OverviewAudience,
   ProjectReview,
   PublishedOverview,
   PublishedProjectResult,
@@ -13,15 +16,24 @@ interface ModerationEntry {
   hideImprovements: boolean
 }
 
+interface AudienceReview {
+  projects: ProjectReview[]
+  classStatistics: Statistics | null
+  classCriterionAverages: Record<string, number | null>
+}
+
 interface BuildPublicationInput {
   version: number
   visibility: ResultsVisibility
   showRanking: boolean
   minEvaluations: number
   composition: AcademicComposition
+  /** Apuração com todas as avaliações válidas (turma e público geral). */
   projects: ProjectReview[]
   classStatistics: Statistics | null
   classCriterionAverages: Record<string, number | null>
+  /** Apurações separadas por público, quando o ciclo aceita votos do público geral. */
+  audiences?: Partial<Record<EvaluationAudience, AudienceReview>>
   moderation: Record<string, ModerationEntry>
   staffGrades: Record<string, number | null>
 }
@@ -39,6 +51,7 @@ const PUBLISHED_RESULT_FIELDS = [
   'strengths',
   'improvements',
   'withheld',
+  'byAudience',
   'academic',
   'createdAt',
 ] as const
@@ -47,18 +60,62 @@ const sortedTexts = (values: string[]): string[] =>
   values.filter((value) => value.trim() !== '').sort((a, b) => a.localeCompare(b, 'pt-BR'))
 
 /**
- * Prepara os documentos de divulgação. Remove identificadores de avaliação, aplica a moderação,
- * ordena os comentários alfabeticamente (desfazendo a ordem de envio) e retém distribuição e
- * comentários de projetos com menos avaliações que o mínimo configurado.
+ * Resultado de um projeto para um público: sem identificadores de avaliação, com a moderação
+ * aplicada, comentários em ordem alfabética e retenção de distribuição e comentários abaixo do
+ * mínimo de avaliações.
+ */
+const toAudienceResult = (project: ProjectReview | undefined, input: BuildPublicationInput): AudienceResult => {
+  const count = project?.statistics?.validEvaluations ?? 0
+  const withheld = count < input.minEvaluations
+  const visible = (project?.feedback ?? []).map((item) => ({
+    strengths: input.moderation[item.evaluationId]?.hideStrengths ? '' : item.strengths,
+    improvements: input.moderation[item.evaluationId]?.hideImprovements ? '' : item.improvements,
+  }))
+  return {
+    statistics: project?.statistics ?? null,
+    criterionAverages: project?.criterionAverages ?? {},
+    distribution: withheld || !project ? [] : project.distribution,
+    strengths: withheld ? [] : sortedTexts(visible.map((item) => item.strengths)),
+    improvements: withheld ? [] : sortedTexts(visible.map((item) => item.improvements)),
+    withheld,
+  }
+}
+
+const rankOf = (projects: ProjectReview[]) => {
+  const ranked = [...projects].filter((project) => project.statistics).sort((a, b) => b.statistics!.average - a.statistics!.average)
+  return (projectId: string) => {
+    const index = ranked.findIndex((item) => item.projectId === projectId)
+    return index < 0 ? null : index + 1
+  }
+}
+
+const overviewFor = (review: AudienceReview, input: BuildPublicationInput): OverviewAudience => {
+  const rank = rankOf(review.projects)
+  return {
+    classAverage: review.classStatistics?.average ?? null,
+    classCriterionAverages: review.classCriterionAverages,
+    projectsEvaluated: review.projects.filter((project) => project.statistics).length,
+    projects: input.visibility === 'shared'
+      ? review.projects.map((project) => ({
+          projectId: project.projectId,
+          title: project.title,
+          teamName: project.teamName,
+          average: project.statistics?.average ?? null,
+          rank: input.showRanking && project.statistics ? rank(project.projectId) : null,
+        }))
+      : [],
+  }
+}
+
+/**
+ * Prepara os documentos de divulgação. O resultado principal usa todas as avaliações; com votos do
+ * público geral, `byAudience` traz também os recortes "turma" e "público geral", com as mesmas
+ * proteções de anonimato.
  */
 const buildPublication = <T>(input: BuildPublicationInput, createdAt: T) => {
+  const audiences = Object.entries(input.audiences ?? {}) as Array<[EvaluationAudience, AudienceReview]>
   const results: Array<PublishedProjectResult<T>> = input.projects.map((project) => {
-    const count = project.statistics?.validEvaluations ?? 0
-    const withheld = count < input.minEvaluations
-    const visible = project.feedback.map((item) => ({
-      strengths: input.moderation[item.evaluationId]?.hideStrengths ? '' : item.strengths,
-      improvements: input.moderation[item.evaluationId]?.hideImprovements ? '' : item.improvements,
-    }))
+    const main = toAudienceResult(project, input)
     const academic = input.composition.enabled && input.composition.publishToStudents
       ? academicGrade(project.statistics?.average ?? null, input.staffGrades[project.projectId] ?? null, input.composition.peerWeight)
       : null
@@ -68,43 +125,36 @@ const buildPublication = <T>(input: BuildPublicationInput, createdAt: T) => {
       teamName: project.teamName,
       audienceEmails: [...project.memberEmails].sort(),
       version: input.version,
-      statistics: project.statistics,
-      criterionAverages: project.criterionAverages,
-      distribution: withheld ? [] : project.distribution,
-      strengths: withheld ? [] : sortedTexts(visible.map((item) => item.strengths)),
-      improvements: withheld ? [] : sortedTexts(visible.map((item) => item.improvements)),
-      withheld,
+      ...main,
+      byAudience: audiences.length
+        ? Object.fromEntries(audiences.map(([audience, review]) => [audience, toAudienceResult(review.projects.find((item) => item.projectId === project.projectId), input)]))
+        : null,
       academic,
       createdAt,
     }
   })
 
-  const ranked = [...input.projects]
-    .filter((project) => project.statistics)
-    .sort((a, b) => b.statistics!.average - a.statistics!.average)
+  const main = overviewFor(input, input)
   const overview: PublishedOverview<T> | null = input.visibility === 'private'
     ? null
     : {
         version: input.version,
         visibility: input.visibility,
-        classAverage: input.classStatistics?.average ?? null,
-        classCriterionAverages: input.classCriterionAverages,
-        projectsEvaluated: ranked.length,
-        projects: input.visibility === 'shared'
-          ? input.projects.map((project) => ({
-              projectId: project.projectId,
-              title: project.title,
-              teamName: project.teamName,
-              average: project.statistics?.average ?? null,
-              rank: input.showRanking && project.statistics
-                ? ranked.findIndex((item) => item.projectId === project.projectId) + 1
-                : null,
-            }))
-          : [],
+        ...main,
+        byAudience: audiences.length
+          ? Object.fromEntries(audiences.map(([audience, review]) => [audience, overviewFor(review, input)]))
+          : null,
         createdAt,
       }
   return { results, overview }
 }
 
-export { buildPublication, PUBLISHED_RESULT_FIELDS }
-export type { BuildPublicationInput, ModerationEntry }
+/** Resultado e panorama de um público; "all" (ou recorte ausente) devolve o principal. */
+const pickAudience = <T>(result: PublishedProjectResult<T>, audience: EvaluationAudience | 'all'): AudienceResult =>
+  (audience !== 'all' && result.byAudience?.[audience]) || result
+
+const pickOverview = <T>(overview: PublishedOverview<T> | null, audience: EvaluationAudience | 'all'): OverviewAudience | null =>
+  overview ? (audience !== 'all' && overview.byAudience?.[audience]) || overview : null
+
+export { buildPublication, pickAudience, pickOverview, PUBLISHED_RESULT_FIELDS }
+export type { BuildPublicationInput, ModerationEntry, AudienceReview }

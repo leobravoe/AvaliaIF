@@ -24,8 +24,18 @@ const emptyProject = (order: number): ProjectInput => ({
 const validUrl = (value: string) => !value || /^https:\/\/\S+$/.test(value)
 
 /** Link que leva o aluno diretamente ao formulário do projeto (após o login). */
-const evaluationLink = (classId: string, cycleId: string, projectId: string) =>
-  `${window.location.origin}${window.location.pathname}#/aluno/turmas/${classId}/ciclos/${cycleId}/avaliar/${projectId}`
+const siteBase = () => `${window.location.origin}${window.location.pathname}`
+
+/**
+ * Link do QR Code de um projeto. Com votação do público geral, aponta para a página pública, que
+ * leva os alunos da turma à avaliação obrigatória deles; sem ela, vai direto à avaliação da turma.
+ */
+const evaluationLink = (classId: string, cycleId: string, projectId: string, publicVoting: boolean) =>
+  publicVoting
+    ? `${siteBase()}#/aluno/publico/${classId}/${cycleId}/avaliar/${projectId}`
+    : `${siteBase()}#/aluno/turmas/${classId}/ciclos/${cycleId}/avaliar/${projectId}`
+
+const publicCycleLink = (classId: string, cycleId: string) => `${siteBase()}#/aluno/publico/${classId}/${cycleId}`
 
 const QrModal = ({ url, title, onClose }: { url: string | null; title: string; onClose: () => void }) => {
   const [image, setImage] = useState<string | null>(null)
@@ -159,6 +169,16 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
 
   return (
     <div className="space-y-4">
+      {cycle.settings.publicVoting === true && (
+        <Card title="Votação do público geral">
+          <p className="text-sm text-slate-600">Qualquer aluno @aluno.ifsc.edu.br com este link pode votar nos projetos{editable ? ', depois que o ciclo for aberto' : ''}. Alunos da turma que usarem o link são levados às próprias avaliações obrigatórias. Os QR Codes dos projetos também levam à votação.</p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <code className="max-w-full break-all rounded bg-slate-100 px-2 py-1 text-xs">{publicCycleLink(classId, cycleId)}</code>
+            <Button variant="secondary" className="min-h-8" onClick={() => void navigator.clipboard?.writeText(publicCycleLink(classId, cycleId))}>Copiar link</Button>
+            {!editable && <Button variant="ghost" className="min-h-8" icon={<QrCode className="size-4" aria-hidden />} onClick={() => setQr({ url: publicCycleLink(classId, cycleId), title: `${cycle.title} — público geral` })}>QR Code do ciclo</Button>}
+          </div>
+        </Card>
+      )}
       {!editable && <Alert tone="info">Projetos e integrantes ficam fixos após a abertura do ciclo.{cycle.status === 'open' ? ' Para alterá-los, pause as avaliações na aba Configuração.' : ''}</Alert>}
       {cycle.status === 'editing' && <Alert tone="pending">Ciclo em edição. Mudanças em projetos e integrantes valem ao reabrir as avaliações; avaliações de um projeto excluído ficam guardadas, mas deixam de contar.</Alert>}
       {editable && unassigned.length > 0 && projects.length > 0 && (
@@ -178,7 +198,7 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
             <li key={project.id}>
               <Card title={<span>{project.order ? `${project.order}. ` : ''}{project.title}</span>} actions={
                 <>
-                  {!editable && <Button variant="ghost" className="min-h-8 px-2" aria-label={`QR Code de ${project.title}`} onClick={() => setQr({ url: evaluationLink(classId, cycleId, project.id), title: project.title })}><QrCode className="size-4" aria-hidden /></Button>}
+                  {!editable && <Button variant="ghost" className="min-h-8 px-2" aria-label={`QR Code de ${project.title}`} onClick={() => setQr({ url: evaluationLink(classId, cycleId, project.id, cycle.settings.publicVoting === true), title: project.title })}><QrCode className="size-4" aria-hidden /></Button>}
                   {editable && (
                     <>
                       <Button variant="ghost" className="min-h-8 px-2" aria-label={`Editar ${project.title}`} onClick={() => {

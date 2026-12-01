@@ -1,10 +1,19 @@
-import { type Criterion, type PublishedOverview, type PublishedProjectResult, formatScore } from '@avaliaif/shared'
+import { useState } from 'react'
+import { type AudienceResult, type Criterion, type EvaluationAudience, type OverviewAudience, type PublishedOverview, type PublishedProjectResult, formatScore, pickAudience, pickOverview } from '@avaliaif/shared'
 import { CriteriaRadar, DistributionChart, ScoreBars } from '../charts/index.tsx'
-import { Alert, Button, Card, Stat } from '../ui/index.tsx'
+import { Alert, Button, Card, Field, Select, Stat } from '../ui/index.tsx'
+
+type AudienceFilter = EvaluationAudience | 'all'
+
+const AUDIENCE_LABELS: Record<AudienceFilter, string> = {
+  all: 'Todos (turma e público geral)',
+  class: 'Somente alunos da turma',
+  public: 'Somente público geral',
+}
 
 interface ResultViewProps {
-  result: PublishedProjectResult<unknown>
-  overview: PublishedOverview<unknown> | null
+  result: PublishedProjectResult<unknown> | (AudienceResult & { projectTitle: string; teamName: string; academic?: PublishedProjectResult<unknown>['academic'] })
+  overview: OverviewAudience | null
   criteria: Criterion[]
   scale: number
   onDownloadPdf?: () => void
@@ -77,7 +86,7 @@ const ResultView = ({ result, overview, criteria, scale, onDownloadPdf, download
 }
 
 /** Tabela das notas dos projetos, presente só no modo compartilhado. */
-const OverviewTable = ({ overview }: { overview: PublishedOverview<unknown> }) => {
+const OverviewTable = ({ overview }: { overview: OverviewAudience }) => {
   if (overview.projects.length === 0) return null
   const ranked = overview.projects.some((project) => project.rank)
   return (
@@ -97,4 +106,51 @@ const OverviewTable = ({ overview }: { overview: PublishedOverview<unknown> }) =
   )
 }
 
-export { ResultView, OverviewTable }
+interface PublishedResultsProps {
+  results: Array<PublishedProjectResult<unknown>>
+  overview: PublishedOverview<unknown> | null
+  criteria: Criterion[]
+  scale: number
+  onDownloadPdf?: (result: PublishedProjectResult<unknown>, audience: AudienceFilter) => void
+  downloading?: string | null
+}
+
+/**
+ * Resultados publicados com filtro por público ("todos", "turma", "público geral"). O filtro só
+ * aparece quando o ciclo recebeu votos do público geral.
+ */
+const PublishedResults = ({ results, overview, criteria, scale, onDownloadPdf, downloading }: PublishedResultsProps) => {
+  const [audience, setAudience] = useState<AudienceFilter>('all')
+  const hasAudiences = results.some((result) => result.byAudience) || Boolean(overview?.byAudience)
+  const shownOverview = pickOverview(overview, audience)
+  return (
+    <div className="space-y-6">
+      {hasAudiences && (
+        <div className="max-w-sm">
+          <Field label="Avaliações consideradas" hint="Alunos da turma, público geral (outros alunos do IFSC) ou todos.">
+            {(id, d) => (
+              <Select id={id} aria-describedby={d} value={audience} onChange={(e) => setAudience(e.target.value as AudienceFilter)}>
+                {(Object.keys(AUDIENCE_LABELS) as AudienceFilter[]).map((key) => <option key={key} value={key}>{AUDIENCE_LABELS[key]}</option>)}
+              </Select>
+            )}
+          </Field>
+        </div>
+      )}
+      {results.map((result) => (
+        <ResultView
+          key={result.projectId}
+          result={{ ...result, ...pickAudience(result, audience), academic: audience === 'all' ? result.academic : null }}
+          overview={shownOverview}
+          criteria={criteria}
+          scale={scale}
+          downloading={downloading === result.projectId}
+          onDownloadPdf={onDownloadPdf ? () => onDownloadPdf(result, audience) : undefined}
+        />
+      ))}
+      {shownOverview && <OverviewTable overview={shownOverview} />}
+    </div>
+  )
+}
+
+export { ResultView, OverviewTable, PublishedResults, AUDIENCE_LABELS }
+export type { AudienceFilter }

@@ -3,7 +3,7 @@ import { RefreshCw } from 'lucide-react'
 import { db } from '../../../config/firebase.ts'
 import { useActor } from '../../../contexts/AuthContext.tsx'
 import { useAction, useAsync } from '../../../hooks/useAsync.ts'
-import { listAssignments, listEvaluations, listParticipants, waiveAssignment } from '../../../services/operations.ts'
+import { listAssignments, listEvaluations, listParticipants, listPublicEvaluations, waiveAssignment } from '../../../services/operations.ts'
 import { Alert, Badge, Button, Checkbox, Field, Input, Modal, Spinner, Textarea } from '../../../components/ui/index.tsx'
 import { formatDateTime } from '../../../utils/format.ts'
 import type { CycleContext } from './types.ts'
@@ -21,12 +21,13 @@ const cellView: Record<CellState, { symbol: string; label: string; className: st
 /** Carrega a matriz sob demanda (sem listeners), para economizar leituras do plano gratuito. */
 const useParticipation = (classId: string, cycleId: string) =>
   useAsync(async () => {
-    const [participants, assignments, evaluations] = await Promise.all([
+    const [participants, assignments, evaluations, publicEvaluations] = await Promise.all([
       listParticipants(db, classId, cycleId),
       listAssignments(db, classId, cycleId),
       listEvaluations(db, classId, cycleId),
+      listPublicEvaluations(db, classId, cycleId),
     ])
-    return { participants, assignments, evaluations }
+    return { participants, assignments, evaluations, publicEvaluations }
   }, [classId, cycleId])
 
 const ParticipationTab = ({ context }: { context: CycleContext }) => {
@@ -148,6 +149,15 @@ const ParticipationTab = ({ context }: { context: CycleContext }) => {
       <ul className="text-xs text-slate-600">
         {projects.map((project, index) => <li key={project.id}>P{project.order || index + 1}: {project.title}</li>)}
       </ul>
+      {(cycle.settings.publicVoting === true || (data.data?.publicEvaluations.length ?? 0) > 0) && (
+        <div className="rounded-xl bg-white p-4 text-sm shadow-sm ring-1 ring-slate-200">
+          <p className="font-semibold">Votos do público geral: {data.data?.publicEvaluations.length ?? 0}</p>
+          <p className="text-xs text-slate-500">Votos opcionais de alunos de fora da turma. Não geram pendências.</p>
+          <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+            {projects.map((project) => <li key={project.id}>{project.title}: <strong>{(data.data?.publicEvaluations ?? []).filter((item) => item.projectId === project.id).length}</strong></li>)}
+          </ul>
+        </div>
+      )}
 
       <Modal title={detail?.participant.name || detail?.participant.email || ''} open={detail !== undefined} onClose={() => setSelected(null)} footer={
         detail ? (

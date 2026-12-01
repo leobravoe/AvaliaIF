@@ -54,6 +54,12 @@
 | --- | --- |
 | Critérios padrão com "Descrição para o aluno" preenchida; descrições vazias de critérios padrão são completadas ao editar e exibidas ao aluno, sem sobrescrever texto do servidor | Teste unitário; o ciclo real (4 critérios, aberto) teve as quatro descrições preenchidas no Firestore, sem alterar ids, pesos, notas máximas, estado ou contadores |
 
+## Votação do público geral (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Opção do ciclo para aceitar votos de qualquer aluno IFSC, com link e QR Code; página pública sem e-mails; filtro "Todos / Turma / Público geral" nos resultados, prévia, relatórios e página do aluno | Testes nos emuladores (acesso negado sem a opção, um voto por projeto, recusa de nota inválida, de voto em nome de outro, de aluno da turma, de servidor e de quem integra o projeto, encerramento, publicação com recortes 24/3 e sem dados de avaliadores) e unitários. No navegador: login pelo link volta à votação, voto registrado, aluno da turma redirecionado, filtro com 115/1/116 |
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

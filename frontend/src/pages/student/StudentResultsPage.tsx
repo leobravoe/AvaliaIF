@@ -4,7 +4,8 @@ import { useActor } from '../../contexts/AuthContext.tsx'
 import { useAction, useAsync } from '../../hooks/useAsync.ts'
 import { getClass, getCycle, loadPublishedResults } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
-import { OverviewTable, ResultView } from '../../components/results/ResultView.tsx'
+import { AUDIENCE_LABELS, PublishedResults } from '../../components/results/ResultView.tsx'
+import { pickAudience, pickOverview } from '@avaliaif/shared'
 import { Alert, Badge, Empty, Spinner } from '../../components/ui/index.tsx'
 import { exportPdf } from '../../utils/exporters.ts'
 import { projectReportSections } from '../../utils/projectReport.ts'
@@ -30,19 +31,20 @@ const StudentResultsPage = () => {
     <>
       <PageHeader crumbs={crumbs} title="Meus resultados" subtitle={<>{cycle.title} — {turma.name} <Badge tone="success">Publicado · versão {publication.version}</Badge></>} />
       {results.length === 0 && <Empty title="Nenhum resultado para você">Você não integra nenhum projeto avaliado neste ciclo.</Empty>}
-      {results.map((result) => (
-        <ResultView
-          key={result.projectId}
-          result={result}
-          overview={overview}
-          criteria={publication.criteria}
-          scale={publication.scoreScale}
-          downloading={action.busy === result.projectId}
-          onDownloadPdf={() => void action.run(result.projectId, () =>
-            exportPdf(result.projectTitle, `${cycle.title} · ${turma.name} · publicação v${publication.version}`, projectReportSections(result, overview, publication.criteria, publication.scoreScale, []), `${result.projectTitle}-resultado`))}
-        />
-      ))}
-      {overview && <OverviewTable overview={overview} />}
+      <PublishedResults
+        results={results}
+        overview={overview}
+        criteria={publication.criteria}
+        scale={publication.scoreScale}
+        downloading={action.busy}
+        onDownloadPdf={(result, audience) => void action.run(result.projectId, () =>
+          exportPdf(
+            result.projectTitle,
+            `${cycle.title} · ${turma.name} · publicação v${publication.version}${audience === 'all' ? '' : ` · ${AUDIENCE_LABELS[audience]}`}`,
+            projectReportSections({ ...result, ...pickAudience(result, audience) }, pickOverview(overview, audience), publication.criteria, publication.scoreScale, []),
+            `${result.projectTitle}-resultado`,
+          ))}
+      />
       {action.error && <div className="mt-4"><Alert tone="danger">{action.error}</Alert></div>}
     </>
   )

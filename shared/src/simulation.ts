@@ -1,5 +1,5 @@
 import { buildPublication } from './publication.ts'
-import { computeReview } from './calc.ts'
+import { computeReviewByAudience } from './calc.ts'
 import type { ModerationEntry } from './publication.ts'
 import type { ReviewEvaluation } from './calc.ts'
 import type { Criterion, CycleSettings, Feedback, Scores } from './types.ts'
@@ -113,9 +113,9 @@ interface PreviewInput {
  * Nada é gravado: serve para a prévia ilustrativa e para conferir o que os alunos verão.
  */
 const buildPreview = (input: PreviewInput) => {
-  const submitted = input.evaluations.filter((evaluation) => evaluation.status === 'submitted').length
+  const submitted = input.evaluations.filter((evaluation) => evaluation.status === 'submitted' && evaluation.audience !== 'public').length
   const waived = input.assignments.filter((assignment) => assignment.status === 'waived').length
-  const review = computeReview({
+  const { all: review, audiences } = computeReviewByAudience({
     criteria: input.criteria,
     criteriaVersion: input.criteriaVersion,
     scale: input.settings.scoreScale,
@@ -135,13 +135,28 @@ const buildPreview = (input: PreviewInput) => {
       projects: review.projects,
       classStatistics: review.classStatistics,
       classCriterionAverages: review.classCriterionAverages,
+      audiences,
       moderation: input.moderation ?? {},
       staffGrades: input.staffGrades ?? {},
     },
     null,
   )
-  return { review, ...publication, counters: { expected: input.assignments.length, submitted, waived } }
+  return { review, audiences, ...publication, counters: { expected: input.assignments.length, submitted, waived } }
 }
 
-export { simulateEvaluations, buildPreview, random, hash }
+/**
+ * Votos fictícios do público geral para a prévia: alguns visitantes avaliam parte dos projetos,
+ * com tendência um pouco diferente da turma.
+ */
+const simulatePublicVotes = (input: { seed: number; criteria: Criterion[]; criteriaVersion: number; projectIds: string[]; visitors?: number }) =>
+  simulateEvaluations({
+    seed: input.seed + 7919,
+    criteria: input.criteria,
+    criteriaVersion: input.criteriaVersion,
+    completion: 0.6,
+    assignments: Array.from({ length: input.visitors ?? 12 }, (_, n) => `visitante${n + 1}@aluno.ifsc.edu.br`)
+      .flatMap((email) => input.projectIds.map((projectId) => ({ id: `pub__${projectId}__${email}`, projectId, participantEmail: email }))),
+  }).map((evaluation) => ({ ...evaluation, audience: 'public' as const }))
+
+export { simulateEvaluations, simulatePublicVotes, buildPreview, random, hash }
 export type { SimulationInput, PreviewInput }

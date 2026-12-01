@@ -50,6 +50,10 @@ import {
   startEditing,
   cancelOpening,
   deleteProject,
+  loadPublicCycle,
+  savePublicEvaluation,
+  listPublicEvaluations,
+  publicEvaluationId,
 } from '../../frontend/src/services/operations.ts'
 import { type Person, fullScores, hour, person, seedClass, setupEnvironment, studentEmail, teams } from './helpers.ts'
 
@@ -564,6 +568,81 @@ describe('edição de ciclo aberto', () => {
   it('só ciclos em avaliação entram em edição', async () => {
     const draft = await seedClass(staff, { open: false })
     await expect(startEditing(staff.db, staff, draft.classId, draft.cycleId, '')).rejects.toThrow('Somente ciclos em avaliação')
+  })
+})
+
+describe('votação do público geral', () => {
+  const outsider = () => person(env, 'fora1', 'visitante@aluno.ifsc.edu.br')
+
+  it('sem a opção, alunos de fora não veem o ciclo', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const visitor = outsider()
+    await assertFails(getDoc(doc(visitor.db, 'classes', classId, 'cycles', cycleId)))
+    await assertFails(savePublicEvaluation(visitor.db, visitor, classId, cycleId, 'p1', { scores: fullScores(), feedback }))
+  })
+
+  it('com a opção, qualquer aluno IFSC vota uma vez por projeto, sem ver e-mails nem afetar pendências', async () => {
+    const { classId, cycleId } = await seedClass(staff, { settings: { publicVoting: true } })
+    const visitor = outsider()
+    const view = await loadPublicCycle(visitor.db, visitor, classId, cycleId)
+    expect(view.member).toBe(false)
+    if (view.member) return
+    expect(view.projects.map((p) => p.id)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5'])
+    expect(JSON.stringify(view.projects)).not.toContain('@aluno')
+    // Projetos completos (com e-mails), turma e atribuições continuam restritos.
+    await assertFails(getDocs(collection(visitor.db, 'classes', classId, 'cycles', cycleId, 'projects')))
+    await assertFails(getDoc(doc(visitor.db, 'classes', classId)))
+    await assertFails(getDocs(collection(visitor.db, 'classes', classId, 'cycles', cycleId, 'assignments')))
+
+    await assertSucceeds(savePublicEvaluation(visitor.db, visitor, classId, cycleId, 'p1', { scores: fullScores(7), feedback }))
+    await assertSucceeds(savePublicEvaluation(visitor.db, visitor, classId, cycleId, 'p1', { scores: fullScores(9), feedback }))
+    const votes = await listPublicEvaluations(staff.db, classId, cycleId)
+    expect(votes).toHaveLength(1)
+    expect(votes[0]).toMatchObject({ id: publicEvaluationId('p1', visitor.email), revision: 2 })
+    expect((await getCycle(staff.db, classId, cycleId)).counters).toEqual({ expected: 120, submitted: 0, waived: 0 })
+
+    // Recusas: nota inválida, voto em nome de outro, aluno da turma pelo canal público, servidor.
+    await assertFails(savePublicEvaluation(visitor.db, visitor, classId, cycleId, 'p2', { scores: { ...fullScores(), qualidade: 11 }, feedback }))
+    await assertFails(setDoc(doc(visitor.db, 'classes', classId, 'cycles', cycleId, 'publicEvaluations', publicEvaluationId('p2', 'outro@aluno.ifsc.edu.br')), {
+      projectId: 'p2', evaluatorEmail: visitor.email, evaluatorUid: visitor.uid, status: 'submitted', scores: fullScores(), feedback,
+      criteriaVersion: 1, revision: 1, submittedAt: serverTimestamp(), createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }))
+    const member = student(7)
+    expect((await loadPublicCycle(member.db, member, classId, cycleId)).member).toBe(true)
+    await assertFails(savePublicEvaluation(member.db, member, classId, cycleId, 'p1', { scores: fullScores(), feedback }))
+    await assertFails(savePublicEvaluation(staff.db, staff, classId, cycleId, 'p1', { scores: fullScores(), feedback }))
+    // Visitante não lê votos alheios.
+    const other = person(env, 'fora2', 'outra.visitante@aluno.ifsc.edu.br')
+    await assertFails(getDoc(doc(other.db, 'classes', classId, 'cycles', cycleId, 'publicEvaluations', publicEvaluationId('p1', visitor.email))))
+    await assertFails(getDocs(collection(other.db, 'classes', classId, 'cycles', cycleId, 'publicEvaluations')))
+  })
+
+  it('não vota no próprio projeto nem após o encerramento; resultados separados por público', async () => {
+    const { classId, cycleId } = await seedClass(staff, { settings: { publicVoting: true, minEvaluationsForDisclosure: 1, requireAllEvaluations: false } })
+    const visitors = [1, 2, 3].map((n) => person(env, `v${n}`, `visitante${n}@aluno.ifsc.edu.br`))
+    // Aluno removido da turma vira público geral, mas não vota no próprio projeto.
+    await updateDoc(doc(staff.db, 'classes', classId, 'members', studentEmail(2)), { status: 'removed', updatedAt: serverTimestamp() })
+    const former = student(2)
+    await assertFails(savePublicEvaluation(former.db, former, classId, cycleId, 'p1', { scores: fullScores(), feedback }))
+    await assertSucceeds(savePublicEvaluation(former.db, former, classId, cycleId, 'p2', { scores: fullScores(6), feedback }))
+    for (const visitor of visitors) await savePublicEvaluation(visitor.db, visitor, classId, cycleId, 'p1', { scores: fullScores(10), feedback: { strengths: `Público ${visitor.uid}`, improvements: '' } })
+    for (let n = 1; n <= 30; n += 1) if (n !== 2) await submitAll(n, classId, cycleId, 6)
+    await closeCycle(staff.db, staff, classId, cycleId)
+    const rawPublic = (who: Person, projectId: string) => setDoc(doc(who.db, 'classes', classId, 'cycles', cycleId, 'publicEvaluations', publicEvaluationId(projectId, who.email)), {
+      projectId, evaluatorEmail: who.email, evaluatorUid: who.uid, status: 'submitted', scores: fullScores(), feedback,
+      criteriaVersion: 1, revision: 1, submittedAt: serverTimestamp(), createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    })
+    await assertFails(rawPublic(visitors[0]!, 'p2'))
+    const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+    const author = student(1)
+    const result = (await loadPublishedResults(author.db, author, classId, cycleId, publicationId)).results[0]!
+    expect(result.statistics!.validEvaluations).toBe(27)
+    expect(result.byAudience!.class!.statistics!.validEvaluations).toBe(24)
+    expect(result.byAudience!.public!.statistics!.validEvaluations).toBe(3)
+    expect(result.byAudience!.class!.statistics!.average).toBeCloseTo(6, 10)
+    expect(result.byAudience!.public!.statistics!.average).toBeCloseTo(10, 10)
+    expect(JSON.stringify(result)).not.toMatch(/visitante|evaluator|pub__/)
+    await assertFails(getDocs(collection(visitors[0]!.db, 'classes', classId, 'cycles', cycleId, 'publications', publicationId, 'results')))
   })
 })
 

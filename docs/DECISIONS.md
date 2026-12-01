@@ -60,3 +60,14 @@ Consequência: avaliações de atribuições removidas (projeto excluído, aluno
 ## 01/12/2026 — Repositório em minúsculas
 
 O repositório passou a se chamar `leobravoe/avaliaif`, para o site ficar em https://leobravoe.github.io/avaliaif/ (o GitHub Pages usa o nome exato do repositório no caminho). O GitHub redireciona os endereços antigos do repositório, mas não o do site: `/AvaliaIF/` deixou de funcionar. O build usa `base` `/avaliaif/`, e o workflow do Pages segue o nome do repositório. As referências ao repositório em AGENTS.md e no README foram atualizadas.
+
+## 01/12/2026 — Votação do público geral
+
+O ciclo pode aceitar votos de qualquer aluno `@aluno.ifsc.edu.br` (`settings.publicVoting`, desligado por padrão). A participação externa vem por link ou QR Code e é registrada em `publicEvaluations`, separada das avaliações obrigatórias da turma. As consequências:
+
+- **Pendências:** o voto é opcional e não entra nos contadores, então não muda pendências nem o encerramento.
+- **Canal da turma:** alunos ativos da turma são recusados no canal público e levados às próprias atribuições.
+- **Privacidade:** o público geral vê só `publicProjects`, uma cópia dos projetos sem e-mails, gravada na abertura ou reabertura. Os projetos completos e a turma continuam restritos.
+- **Resultados:** a apuração soma os dois públicos, e a publicação guarda os recortes `byAudience` (turma e público geral), com anonimato, moderação e mínimo de divulgação em cada um. O filtro "Todos / Turma / Público geral" aparece no painel do servidor, na prévia, nos relatórios e nos resultados do aluno.
+
+Ligar ou desligar a opção num ciclo aberto exige pausá-lo para edição.

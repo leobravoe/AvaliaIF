@@ -1,10 +1,10 @@
-import { type Criterion, type PublishedOverview, type PublishedProjectResult, formatScore } from '@avaliaif/shared'
+import { type Criterion, type OverviewAudience, type PublishedProjectResult, formatScore } from '@avaliaif/shared'
 import type { PdfSection } from './exporters.ts'
 
 /** Seções do relatório da equipe, montadas apenas com os campos publicados. */
 const projectReportSections = <T>(
   result: PublishedProjectResult<T>,
-  overview: PublishedOverview<T> | null,
+  overview: OverviewAudience | null,
   criteria: Criterion[],
   scale: number,
   memberNames: string[],

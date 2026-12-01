@@ -20,7 +20,9 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 | `…/participants/{email}` | dono, só durante a abertura | dono | Retrato fixo da turma (RN34). |
 | `…/assignments/{projeto__email}` | dono, só durante a abertura; dispensa durante a avaliação | dono; o próprio aluno | Id determinístico. O aluno nunca grava. |
 | `…/evaluations/{assignmentId}` | o aluno da atribuição | o próprio aluno; dono | Uma por atribuição (RN10). O servidor não grava (RN19). |
-| `…/moderation/{evalId}`, `…/staffGrades/{projectId}`, `…/review/summary` | dono | dono | Moderação, nota docente e apuração preliminar (RN22). |
+| `…/publicProjects/{projectId}` | dono, durante a abertura | dono; qualquer aluno IFSC, se o ciclo aceita o público geral | Cópia dos projetos sem e-mails dos integrantes. |
+| `…/publicEvaluations/pub__{projeto}__{email}` | o próprio aluno de fora da turma | o próprio aluno; dono | Voto opcional do público geral: um por projeto, nunca no próprio projeto, só com o ciclo aberto e no prazo; não altera contadores nem pendências. |
+| `…/moderation/{evalId}`, `…/staffGrades/{projectId}`, `…/review/summary` | dono | dono | Moderação (também de votos do público geral), nota docente e apuração preliminar (RN22). |
 | `…/publications/{pubId}` | dono | dono; aluno, somente a versão ativa | `preparing` → `complete` → `superseded` ou `revoked`. |
 | `…/publications/{p}/results/{projectId}` | dono, só em `preparing` | dono; autores do projeto (`audienceEmails`) | Imutável. A lista de campos permitidos não inclui dados de avaliadores. |
 | `…/publications/{p}/overview/class` | dono, só em `preparing` | alunos da turma, exceto no modo privado | Média da turma; no modo compartilhado, notas de todos os projetos. |

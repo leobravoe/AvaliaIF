@@ -34,6 +34,8 @@ import {
   type ModerationDoc,
   type ParticipantDoc,
   type ProjectDoc,
+  type PublicEvaluationDoc,
+  type PublicProjectDoc,
   type PublicationDoc,
   type PublishedOverview,
   type PublishedProjectResult,
@@ -48,7 +50,7 @@ import {
   WRITE_BATCH_LIMIT,
   buildPublication,
   chunk,
-  computeReview,
+  computeReviewByAudience,
   criteriaIndex,
   isStaffEmail,
   normalizeEmail,
@@ -66,6 +68,7 @@ interface Actor {
 }
 
 type WithId<T> = T & { id: string }
+type BatchOperation = (batch: ReturnType<typeof writeBatch>) => void
 
 class OperationError extends Error {
   readonly details: string[]
@@ -456,6 +459,37 @@ interface OpenOptions {
  * dos participantes e as atribuições com identificadores determinísticos, em lotes; (3) passa a
  * "open" com o total esperado e auditoria. Repetir após uma interrupção não duplica atribuições.
  */
+/**
+ * Mantém a cópia pública dos projetos (sem e-mails dos integrantes) quando o ciclo aceita votos do
+ * público geral; sem essa opção, remove a cópia. Executada com o ciclo em "opening".
+ */
+const syncPublicProjects = async (db: Firestore, classId: string, cycleId: string, publicVoting: boolean) => {
+  const projects = await listProjects(db, classId, cycleId)
+  const existing = await getDocs(cycleCollection(db, classId, cycleId, 'publicProjects'))
+  const keep = new Set(publicVoting ? projects.map((project) => project.id) : [])
+  const operations: BatchOperation[] = [
+    ...existing.docs.filter((item) => !keep.has(item.id)).map((item): BatchOperation => (batch) => batch.delete(item.ref)),
+    ...(publicVoting ? projects : []).map((project): BatchOperation => (batch) =>
+      batch.set(doc(db, 'classes', classId, 'cycles', cycleId, 'publicProjects', project.id), {
+        title: project.title,
+        description: project.description,
+        teamName: project.teamName,
+        imageUrl: project.imageUrl,
+        repositoryUrl: project.repositoryUrl,
+        applicationUrl: project.applicationUrl,
+        videoUrl: project.videoUrl,
+        instructions: project.instructions,
+        order: project.order,
+        updatedAt: serverTimestamp(),
+      })),
+  ]
+  for (const part of chunk(operations)) {
+    const batch = writeBatch(db)
+    for (const operation of part) operation(batch)
+    await batch.commit()
+  }
+}
+
 /** Plano da abertura e, se o ciclo já foi aberto antes, o que a reabertura preserva e altera. */
 const planCycleOpening = async (db: Firestore, classId: string, cycleId: string) => {
   const cycle = await getCycle(db, classId, cycleId)
@@ -555,6 +589,7 @@ const openCycle = async (db: Firestore, actor: Actor, classId: string, cycleId: 
     batches += 1
   }
 
+  await syncPublicProjects(db, classId, cycleId, cycle.settings.publicVoting === true)
   const audit = auditRef(db, classId)
   const finalBatch = writeBatch(db)
   finalBatch.set(audit, auditData(actor, 'cycle.open', cycleId, cycleId, `${plan.participants.length} participantes, ${plan.assignments.length} atribuições`))
@@ -568,8 +603,6 @@ const openCycle = async (db: Firestore, actor: Actor, classId: string, cycleId: 
   await finalBatch.commit()
   return { participants: plan.participants.length, assignments: plan.assignments.length, warnings: plan.warnings }
 }
-
-type BatchOperation = (batch: ReturnType<typeof writeBatch>) => void
 
 /**
  * Reabre um ciclo editado: mantém intactas as atribuições que continuam valendo (com avaliações,
@@ -608,6 +641,7 @@ const reopenEditedCycle = async (db: Firestore, actor: Actor, classId: string, c
     for (const operation of part) operation(batch)
     await batch.commit()
   }
+  await syncPublicProjects(db, classId, cycleId, cycle.settings.publicVoting === true)
   const audit = auditRef(db, classId)
   const summary = `Reabertura: ${changes.keep.length} atribuições mantidas, ${changes.create.length} novas, ${changes.remove.length} removidas; ${changes.counters.submitted} avaliações enviadas preservadas`
   const finalBatch = writeBatch(db)
@@ -844,16 +878,69 @@ const saveEvaluation = async (db: Firestore, actor: Actor, classId: string, cycl
   await batch.commit()
 }
 
+// ---------------------------------------------------------------- Público geral
+
+const publicEvaluationId = (projectId: string, email: string) => `pub__${projectId}__${normalizeEmail(email)}`
+
+const listPublicEvaluations = async (db: Firestore, classId: string, cycleId: string) => {
+  const snapshot = await getDocs(cycleCollection(db, classId, cycleId, 'publicEvaluations'))
+  return snapshot.docs.map((item) => withId<PublicEvaluationDoc<Timestamp>>(item))
+}
+
+/**
+ * Dados da página pública de um ciclo: ciclo, cópia pública dos projetos e os votos do próprio
+ * aluno. `member` indica que o aluno é da turma e deve usar as avaliações obrigatórias.
+ */
+const loadPublicCycle = async (db: Firestore, actor: Actor, classId: string, cycleId: string) => {
+  const email = normalizeEmail(actor.email)
+  const membership = await getDoc(doc(db, 'classes', classId, 'members', email))
+  if (membership.exists() && membership.data().status === 'active') return { member: true as const }
+  const cycle = await getCycle(db, classId, cycleId)
+  const [projects, mine] = await Promise.all([
+    getDocs(cycleCollection(db, classId, cycleId, 'publicProjects')),
+    getDocs(query(cycleCollection(db, classId, cycleId, 'publicEvaluations'), where('evaluatorEmail', '==', email))),
+  ])
+  return {
+    member: false as const,
+    cycle,
+    projects: projects.docs.map((item) => withId<PublicProjectDoc<Timestamp>>(item)).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, 'pt-BR')),
+    evaluations: mine.docs.map((item) => withId<PublicEvaluationDoc<Timestamp>>(item)),
+  }
+}
+
+/** Voto do público geral: um por aluno e projeto, sempre enviado (sem rascunho no servidor). */
+const savePublicEvaluation = async (db: Firestore, actor: Actor, classId: string, cycleId: string, projectId: string, input: { scores: Scores; feedback: Feedback }) => {
+  const cycle = await getCycle(db, classId, cycleId)
+  if (cycle.status !== 'open') throw new OperationError('O ciclo não está aceitando avaliações.')
+  const ref = doc(db, 'classes', classId, 'cycles', cycleId, 'publicEvaluations', publicEvaluationId(projectId, actor.email))
+  const previous = (await getDoc(ref)).data() as PublicEvaluationDoc<Timestamp> | undefined
+  if (previous && !cycle.settings.allowEvaluationEditing) throw new OperationError('Este ciclo não permite editar avaliações enviadas.')
+  await setDoc(ref, {
+    projectId,
+    evaluatorEmail: normalizeEmail(actor.email),
+    evaluatorUid: actor.uid,
+    status: 'submitted',
+    scores: Object.fromEntries(Object.entries(input.scores).filter(([key, value]) => cycle.criteriaIds.includes(key) && Number.isFinite(value))),
+    feedback: { strengths: input.feedback.strengths, improvements: input.feedback.improvements },
+    criteriaVersion: cycle.criteriaVersion,
+    revision: (previous?.revision ?? 0) + 1,
+    submittedAt: serverTimestamp(),
+    createdAt: previous?.createdAt ?? serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  })
+}
+
 // ---------------------------------------------------------------- Apuração e publicação
 
 const loadReviewInput = async (db: Firestore, classId: string, cycleId: string) => {
-  const [cycle, projects, assignments, evaluations] = await Promise.all([
+  const [cycle, projects, assignments, evaluations, publicEvaluations] = await Promise.all([
     getCycle(db, classId, cycleId),
     listProjects(db, classId, cycleId),
     listAssignments(db, classId, cycleId),
     listEvaluations(db, classId, cycleId),
+    listPublicEvaluations(db, classId, cycleId),
   ])
-  const review = computeReview({
+  const { all: review, audiences } = computeReviewByAudience({
     criteria: cycle.criteria,
     criteriaVersion: cycle.criteriaVersion,
     scale: cycle.settings.scoreScale,
@@ -861,16 +948,28 @@ const loadReviewInput = async (db: Firestore, classId: string, cycleId: string) 
     requireAllEvaluations: cycle.settings.requireAllEvaluations,
     projects: projects.map((project) => ({ id: project.id, title: project.title, teamName: project.teamName, memberEmails: project.memberEmails })),
     assignments: assignments.map((assignment) => ({ id: assignment.id, projectId: assignment.projectId, status: assignment.status })),
-    evaluations: evaluations.map((evaluation) => ({
-      id: evaluation.id,
-      projectId: evaluation.projectId,
-      status: evaluation.status,
-      scores: evaluation.scores,
-      feedback: evaluation.feedback,
-      criteriaVersion: evaluation.criteriaVersion,
-    })),
+    evaluations: [
+      ...evaluations.map((evaluation) => ({
+        id: evaluation.id,
+        projectId: evaluation.projectId,
+        status: evaluation.status,
+        scores: evaluation.scores,
+        feedback: evaluation.feedback,
+        criteriaVersion: evaluation.criteriaVersion,
+        audience: 'class' as const,
+      })),
+      ...publicEvaluations.map((evaluation) => ({
+        id: evaluation.id,
+        projectId: evaluation.projectId,
+        status: evaluation.status,
+        scores: evaluation.scores,
+        feedback: evaluation.feedback,
+        criteriaVersion: evaluation.criteriaVersion,
+        audience: 'public' as const,
+      })),
+    ],
   })
-  return { cycle, projects, assignments, evaluations, review }
+  return { cycle, projects, assignments, evaluations, publicEvaluations, review, audiences }
 }
 
 /** Calcula e grava a apuração privada. Só é aceita com o ciclo encerrado. */
@@ -886,6 +985,7 @@ const calculateReview = async (db: Firestore, actor: Actor, classId: string, cyc
     classCriterionAverages: review.classCriterionAverages,
     projects: review.projects,
     issues: review.issues,
+    publicEvaluations: review.publicEvaluations,
   }
   await setDoc(doc(db, 'classes', classId, 'cycles', cycleId, 'review', 'summary'), summary)
   return review
@@ -930,7 +1030,7 @@ interface PublishOptions {
  * então troca a versão visível do ciclo numa única escrita, com auditoria.
  */
 const publishResults = async (db: Firestore, actor: Actor, classId: string, cycleId: string, options: PublishOptions) => {
-  const { cycle, review } = await loadReviewInput(db, classId, cycleId)
+  const { cycle, review, audiences } = await loadReviewInput(db, classId, cycleId)
   if (cycle.status !== 'closed' && cycle.status !== 'published') throw new OperationError('Encerre o ciclo antes de publicar.')
   if (review.issues.length > 0) throw new OperationError('A apuração possui inconsistências.', review.issues.map((issue) => issue.message))
   const republish = cycle.status === 'published' && cycle.activePublicationId
@@ -966,6 +1066,7 @@ const publishResults = async (db: Firestore, actor: Actor, classId: string, cycl
       projects: review.projects,
       classStatistics: review.classStatistics,
       classCriterionAverages: review.classCriterionAverages,
+      audiences,
       moderation,
       staffGrades: Object.fromEntries(Object.entries(grades).map(([id, grade]) => [id, grade.grade])),
     },
@@ -1121,6 +1222,10 @@ export {
   listMyAssignments,
   listMyEvaluations,
   saveEvaluation,
+  listPublicEvaluations,
+  loadPublicCycle,
+  savePublicEvaluation,
+  publicEvaluationId,
   loadReviewInput,
   calculateReview,
   getReview,

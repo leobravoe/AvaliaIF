@@ -78,6 +78,8 @@ interface ReviewEvaluation {
   scores: Scores
   feedback: { strengths: string; improvements: string }
   criteriaVersion: number
+  /** Público geral: voto opcional, sem atribuição. Ausente = turma. */
+  audience?: 'class' | 'public'
 }
 
 interface ReviewAssignment {
@@ -111,6 +113,8 @@ interface ReviewOutput {
   issues: ConsistencyIssue[]
   /** Avaliações enviadas para atribuições que não existem mais (removidas ao editar o ciclo). */
   ignoredEvaluations: number
+  /** Votos válidos do público geral incluídos na apuração. */
+  publicEvaluations: number
 }
 
 const average = (values: number[]): number | null =>
@@ -125,9 +129,18 @@ const computeReview = (input: ReviewInput): ReviewOutput => {
   const assignments = new Map(input.assignments.map((assignment) => [assignment.id, assignment]))
   // Avaliações cuja atribuição foi removida ao editar o ciclo (projeto excluído, aluno fora da
   // turma) ficam guardadas, mas não contam: só o servidor remove atribuições, e só em edição.
-  const submitted = input.evaluations.filter((evaluation) => evaluation.status === 'submitted' && assignments.has(evaluation.id))
-  const ignoredEvaluations = input.evaluations.filter((evaluation) => evaluation.status === 'submitted' && !assignments.has(evaluation.id)).length
+  const isPublic = (evaluation: ReviewEvaluation) => evaluation.audience === 'public'
+  const projectIds = new Set(input.projects.map((project) => project.id))
+  const submitted = input.evaluations.filter((evaluation) => evaluation.status === 'submitted' && !isPublic(evaluation) && assignments.has(evaluation.id))
+  const ignoredEvaluations = input.evaluations.filter((evaluation) => evaluation.status === 'submitted' && !isPublic(evaluation) && !assignments.has(evaluation.id)).length
   const valid: Array<ReviewEvaluation & { score: number }> = []
+
+  // Votos do público geral: opcionais, sem atribuição e fora dos contadores de participação.
+  for (const evaluation of input.evaluations.filter((item) => isPublic(item) && item.status === 'submitted')) {
+    if (!projectIds.has(evaluation.projectId) || evaluation.criteriaVersion !== input.criteriaVersion) continue
+    const score = weightedScore(evaluation.scores, input.criteria, input.scale)
+    if (score !== null) valid.push({ ...evaluation, score })
+  }
 
   for (const evaluation of submitted) {
     const assignment = assignments.get(evaluation.id)!
@@ -208,7 +221,14 @@ const computeReview = (input: ReviewInput): ReviewOutput => {
       })),
     ]),
   )
-  return { projects, classStatistics: describe(projectAverages), classCriterionAverages, issues, ignoredEvaluations }
+  return {
+    projects,
+    classStatistics: describe(projectAverages),
+    classCriterionAverages,
+    issues,
+    ignoredEvaluations,
+    publicEvaluations: valid.filter(isPublic).length,
+  }
 }
 
 /** Composição opcional da nota acadêmica (seção 13.1). Distinta da nota entre pares (RN36). */
@@ -233,5 +253,20 @@ const formatScore = (value: number | null | undefined, digits = 2): string =>
     ? value.toLocaleString('pt-BR', { minimumFractionDigits: digits, maximumFractionDigits: digits })
     : '—'
 
-export { normalizeScore, weightedScore, describe, distribution, computeReview, academicGrade, rubricLabel, formatScore, average }
+/**
+ * Apuração com todas as avaliações e os recortes por público: "class" (alunos da turma) e
+ * "public" (público geral). A conferência de consistência vale para a apuração completa.
+ */
+const computeReviewByAudience = (input: ReviewInput) => {
+  const all = computeReview(input)
+  const hasPublic = input.evaluations.some((evaluation) => evaluation.audience === 'public' && evaluation.status === 'submitted')
+  if (!hasPublic) return { all, audiences: undefined }
+  const only = (audience: 'class' | 'public') => computeReview({
+    ...input,
+    evaluations: input.evaluations.filter((evaluation) => (evaluation.audience ?? 'class') === audience),
+  })
+  return { all, audiences: { class: only('class'), public: only('public') } }
+}
+
+export { computeReviewByAudience, normalizeScore, weightedScore, describe, distribution, computeReview, academicGrade, rubricLabel, formatScore, average }
 export type { ReviewInput, ReviewOutput, ReviewEvaluation, ReviewAssignment, ReviewProject }

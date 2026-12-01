@@ -262,6 +262,7 @@ service cloud.firestore {
             && d.settings.requirePositiveFeedback is bool
             && d.settings.requireImprovementFeedback is bool
             && d.settings.anonymousFeedback == true
+            && (!('publicVoting' in d.settings) || d.settings.publicVoting is bool)
             && d.settings.resultsVisibility in ['private', 'comparative', 'shared']
             && d.settings.showRanking is bool
             && d.settings.publicationMode == 'manual'
@@ -301,6 +302,38 @@ service cloud.firestore {
 
         function submittedBefore(evalId) {
           return exists(evalPath(evalId)) && get(evalPath(evalId)).data.status == 'submitted';
+        }
+
+        function scoreOk(scores, cycle, i, complete) {
+          return cycle.criteriaIds.size() <= i
+            || (cycle.criteriaIds[i] in scores
+                ? (scores[cycle.criteriaIds[i]] is number
+                   && scores[cycle.criteriaIds[i]] >= 0
+                   && scores[cycle.criteriaIds[i]] <= cycle.criteriaMax[cycle.criteriaIds[i]])
+                : !complete);
+        }
+
+        function validScores(scores, cycle, complete) {
+          return scores is map
+            && scores.keys().hasOnly(cycle.criteriaIds)
+            && scoreOk(scores, cycle, 0, complete) && scoreOk(scores, cycle, 1, complete)
+            && scoreOk(scores, cycle, 2, complete) && scoreOk(scores, cycle, 3, complete)
+            && scoreOk(scores, cycle, 4, complete) && scoreOk(scores, cycle, 5, complete)
+            && scoreOk(scores, cycle, 6, complete) && scoreOk(scores, cycle, 7, complete)
+            && scoreOk(scores, cycle, 8, complete) && scoreOk(scores, cycle, 9, complete);
+        }
+
+        function validFeedback(f, settings, complete) {
+          return f is map
+            && f.keys().hasOnly(['strengths', 'improvements']) && f.keys().hasAll(['strengths', 'improvements'])
+            && str(f.strengths, 0, 2000) && str(f.improvements, 0, 2000)
+            && (settings.allowComments || (f.strengths == '' && f.improvements == ''))
+            && (!complete || !settings.requirePositiveFeedback || f.strengths.trim().size() > 0)
+            && (!complete || !settings.requireImprovementFeedback || f.improvements.trim().size() > 0);
+        }
+
+        function publicVotingOn(cycle) {
+          return cycle.settings.get('publicVoting', false) == true;
         }
 
         // --- Transições do servidor responsável ---
@@ -426,7 +459,8 @@ service cloud.firestore {
         }
 
         allow get: if isOwner(classId)
-          || (isActiveMember(classId) && studentVisibleStatus(resource.data.status));
+          || (isActiveMember(classId) && studentVisibleStatus(resource.data.status))
+          || (isStudent() && publicVotingOn(resource.data) && studentVisibleStatus(resource.data.status));
         allow list: if isOwner(classId)
           || (isActiveMember(classId) && resource.data.status in ['open', 'editing', 'closed', 'published', 'archived']);
 
@@ -553,34 +587,6 @@ service cloud.firestore {
         // ----- Avaliações: id = id da atribuição (RN10) -----
         match /evaluations/{evalId} {
 
-          function scoreOk(scores, cycle, i, complete) {
-            return cycle.criteriaIds.size() <= i
-              || (cycle.criteriaIds[i] in scores
-                  ? (scores[cycle.criteriaIds[i]] is number
-                     && scores[cycle.criteriaIds[i]] >= 0
-                     && scores[cycle.criteriaIds[i]] <= cycle.criteriaMax[cycle.criteriaIds[i]])
-                  : !complete);
-          }
-
-          function validScores(scores, cycle, complete) {
-            return scores is map
-              && scores.keys().hasOnly(cycle.criteriaIds)
-              && scoreOk(scores, cycle, 0, complete) && scoreOk(scores, cycle, 1, complete)
-              && scoreOk(scores, cycle, 2, complete) && scoreOk(scores, cycle, 3, complete)
-              && scoreOk(scores, cycle, 4, complete) && scoreOk(scores, cycle, 5, complete)
-              && scoreOk(scores, cycle, 6, complete) && scoreOk(scores, cycle, 7, complete)
-              && scoreOk(scores, cycle, 8, complete) && scoreOk(scores, cycle, 9, complete);
-          }
-
-          function validFeedback(f, settings, complete) {
-            return f is map
-              && f.keys().hasOnly(['strengths', 'improvements']) && f.keys().hasAll(['strengths', 'improvements'])
-              && str(f.strengths, 0, 2000) && str(f.improvements, 0, 2000)
-              && (settings.allowComments || (f.strengths == '' && f.improvements == ''))
-              && (!complete || !settings.requirePositiveFeedback || f.strengths.trim().size() > 0)
-              && (!complete || !settings.requireImprovementFeedback || f.improvements.trim().size() > 0);
-          }
-
           function writable(previousRevision) {
             let d = request.resource.data;
             let cycle = cycleData(classId, cycleId);
@@ -634,6 +640,62 @@ service cloud.firestore {
             && (resource.data.status != 'submitted'
                 || (request.resource.data.status == 'submitted'
                     && cycleData(classId, cycleId).settings.allowEvaluationEditing));
+          allow delete: if false;
+        }
+
+        // ----- Cópia pública dos projetos (sem e-mails), gravada na abertura -----
+        match /publicProjects/{projectId} {
+          allow read: if isOwner(classId)
+            || (isStudent() && publicVotingOn(cycleData(classId, cycleId)) && studentVisibleStatus(cycleData(classId, cycleId).status));
+          allow create, update: if isOwner(classId)
+            && cycleData(classId, cycleId).status == 'opening'
+            && exists(/databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId)/projects/$(projectId))
+            && request.resource.data.keys().hasOnly(['title', 'description', 'teamName', 'imageUrl', 'repositoryUrl',
+                 'applicationUrl', 'videoUrl', 'instructions', 'order', 'updatedAt'])
+            && str(request.resource.data.title, 1, 200)
+            && request.resource.data.updatedAt == request.time;
+          allow delete: if isOwner(classId) && cycleData(classId, cycleId).status in ['draft', 'opening', 'editing'];
+        }
+
+        // ----- Votos do público geral: opcionais, um por aluno e projeto, fora das pendências -----
+        match /publicEvaluations/{evalId} {
+          function publicWritable(previousRevision) {
+            let d = request.resource.data;
+            let cycle = cycleData(classId, cycleId);
+            let projectPath = /databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId)/projects/$(d.projectId);
+            return isStudent()
+              // Alunos da turma avaliam pelas atribuições obrigatórias, não por aqui.
+              && !isActiveMember(classId)
+              && classActive(classId)
+              && publicVotingOn(cycle)
+              && cycle.status == 'open'
+              && request.time >= cycle.startAt
+              && request.time < cycle.endAt
+              && d.keys().hasOnly(['projectId', 'evaluatorEmail', 'evaluatorUid', 'status', 'scores', 'feedback',
+                   'criteriaVersion', 'revision', 'submittedAt', 'createdAt', 'updatedAt'])
+              && d.projectId is string
+              && evalId == 'pub__' + d.projectId + '__' + myEmail()
+              && exists(projectPath)
+              && !(myEmail() in get(projectPath).data.memberEmails)
+              && d.evaluatorEmail == myEmail()
+              && d.evaluatorUid == request.auth.uid
+              && d.criteriaVersion == cycle.criteriaVersion
+              && d.status == 'submitted'
+              && validScores(d.scores, cycle, true)
+              && validFeedback(d.feedback, cycle.settings, true)
+              && d.revision == previousRevision + 1
+              && d.submittedAt == request.time
+              && d.updatedAt == request.time;
+          }
+
+          allow get: if isOwner(classId)
+            || (resource == null && isStudent() && evalId.split('__').size() == 3 && evalId.split('__')[2] == myEmail())
+            || (resource != null && isStudent() && resource.data.evaluatorEmail == myEmail());
+          allow list: if isOwner(classId) || (isStudent() && resource.data.evaluatorEmail == myEmail());
+          allow create: if publicWritable(0) && request.resource.data.createdAt == request.time;
+          allow update: if publicWritable(resource.data.revision)
+            && cycleData(classId, cycleId).settings.allowEvaluationEditing
+            && request.resource.data.createdAt == resource.data.createdAt;
           allow delete: if false;
         }
 
@@ -718,7 +780,7 @@ service cloud.firestore {
               && get(pubPath(pubId)).data.status == 'preparing'
               && request.resource.data.keys().hasOnly(['projectId', 'projectTitle', 'teamName', 'audienceEmails',
                    'version', 'statistics', 'criterionAverages', 'distribution', 'strengths', 'improvements',
-                   'withheld', 'academic', 'createdAt'])
+                   'withheld', 'byAudience', 'academic', 'createdAt'])
               && request.resource.data.projectId == projectId
               && request.resource.data.audienceEmails is list
               && request.resource.data.strengths is list
@@ -736,7 +798,7 @@ service cloud.firestore {
               && get(pubPath(pubId)).data.status == 'preparing'
               && get(pubPath(pubId)).data.visibility != 'private'
               && request.resource.data.keys().hasOnly(['version', 'visibility', 'classAverage', 'classCriterionAverages',
-                   'projectsEvaluated', 'projects', 'createdAt'])
+                   'projectsEvaluated', 'projects', 'byAudience', 'createdAt'])
               && request.resource.data.version == get(pubPath(pubId)).data.version
               && request.resource.data.visibility == get(pubPath(pubId)).data.visibility
               && request.resource.data.createdAt == request.time;

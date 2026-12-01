@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Navigate, useLocation } from 'react-router-dom'
 import { STAFF_DOMAIN, STUDENT_DOMAIN } from '@avaliaif/shared'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { firebaseConfigured, useEmulators } from '../../config/firebase.ts'
@@ -8,8 +8,9 @@ import { Alert, Button, Input, Spinner } from '../../components/ui/index.tsx'
 const LoginPage = () => {
   const auth = useAuth()
   const [email, setEmail] = useState('prof@ifsc.edu.br')
+  const from = (useLocation().state as { from?: string } | null)?.from
   if (auth.loading && !auth.error) return <Spinner />
-  if (auth.user) return <Navigate to="/" replace />
+  if (auth.user) return <Navigate to={from && from.startsWith('/') ? from : '/'} replace />
   return (
     <main className="grid min-h-screen place-items-center px-4">
       <div className="w-full max-w-md rounded-2xl bg-white p-8 shadow-sm ring-1 ring-slate-200">
