@@ -4,7 +4,7 @@ import { parseProjects, planProjectSync, projectsToCsv } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useAction } from '../../../hooks/useAsync.ts'
 import { type ProjectInput, deleteProject, importProjects, saveProject } from '../../../services/operations.ts'
-import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Textarea } from '../../../components/ui/index.tsx'
+import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Textarea, cx } from '../../../components/ui/index.tsx'
 import type { CycleContext } from './types.ts'
 import projectsVideo from '../../../assets/projetos-planilha.mp4'
 
@@ -74,6 +74,50 @@ const downloadText = (content: string, fileName: string) => {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+const SHEET_EXAMPLE = [
+  { group: 'Grupo A - Old Kiri', names: ['Ana Souza', 'Bruno Lima', 'Carla Prado'] },
+  { group: 'Grupo B - Nextage', names: ['Daniel Rocha', 'Elisa Martins', 'Felipe Costa'] },
+]
+
+/** Como a planilha deve estar organizada, no estilo de um editor de planilhas, com nomes fictícios. */
+const SheetExample = () => {
+  const head = 'border border-slate-300 bg-slate-100 px-2 py-0.5 text-center text-[11px] font-normal text-slate-500'
+  const cell = 'border border-slate-300 px-2 py-1 align-bottom'
+  const selected = 'border-sky-400 bg-sky-100'
+  return (
+    <figure className="mt-2">
+      <div className="overflow-x-auto rounded-md border border-slate-300 bg-white">
+        <table className="w-full min-w-[22rem] border-collapse text-xs text-slate-800" aria-describedby="planilha-exemplo-legenda">
+          <thead>
+            <tr><th className={cx(head, 'w-8')} aria-hidden /><th className={head}>A</th><th className={head}>B</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row" className={head}>1</th>
+              <td colSpan={2} className={cx(cell, selected, 'text-center font-semibold')}>Grupos</td>
+            </tr>
+            {SHEET_EXAMPLE.map((row, index) => (
+              <tr key={row.group}>
+                <th scope="row" className={head}>{index + 2}</th>
+                <td className={cx(cell, selected)}>{row.group}</td>
+                <td className={cx(cell, selected)}>{row.names.map((name) => <span key={name} className="block">{name}</span>)}</td>
+              </tr>
+            ))}
+            <tr>
+              <th scope="row" className={head}>4</th>
+              <td className={cell}>Grupo C - …</td>
+              <td className={cell}>…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <figcaption id="planilha-exemplo-legenda" className="mt-1 text-xs text-slate-600">
+        Exemplo com nomes fictícios. <strong>Coluna A</strong>: "Grupo A - Título do trabalho". <strong>Coluna B</strong>: os integrantes, um por linha na mesma célula. Para quebrar a linha dentro da célula, use <kbd className="rounded border border-slate-300 bg-white px-1">Alt</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1">Enter</kbd> no Google Planilhas e no Excel, ou <kbd className="rounded border border-slate-300 bg-white px-1">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1">Enter</kbd> no LibreOffice. Em azul, a área a selecionar: de "Grupos" até o último nome.
+      </figcaption>
+    </figure>
+  )
+}
+
 const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext; open: boolean; onClose: () => void }) => {
   const { classId, cycleId, members, projects } = context
   const action = useAction()
@@ -103,7 +147,7 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
           <p className="font-semibold">Copiar da planilha (Google Planilhas, Excel ou LibreOffice)</p>
           <ol className="mt-1 list-decimal space-y-1 pl-5">
-            <li>Abra a aba com os grupos. Use uma coluna com <em>Grupo A - Título do trabalho</em> e, ao lado, os nomes dos integrantes.</li>
+            <li>Abra a aba com os grupos. Use uma coluna com <em>Grupo A - Título do trabalho</em> e, ao lado, os nomes dos integrantes, organizados assim:<SheetExample /></li>
             <li>Selecione com o mouse do primeiro grupo até o último nome. Pode incluir a linha de títulos, como "Grupos".</li>
             <li>Copie com <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">C</kbd> e cole no campo abaixo com <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">V</kbd>.</li>
             <li>Confira a prévia: cada grupo vira um projeto, e os nomes são ligados aos alunos da turma. Os nomes devem ser iguais ao cadastro; só acentos e maiúsculas são desconsiderados. Um nome diferente aparece como erro, com o nome cadastrado, para você corrigir na planilha.</li>
