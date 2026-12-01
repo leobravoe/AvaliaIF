@@ -60,6 +60,12 @@
 | --- | --- |
 | Opção do ciclo para aceitar votos de qualquer aluno IFSC, com link e QR Code; página pública sem e-mails; filtro "Todos / Turma / Público geral" nos resultados, prévia, relatórios e página do aluno | Testes nos emuladores (acesso negado sem a opção, um voto por projeto, recusa de nota inválida, de voto em nome de outro, de aluno da turma, de servidor e de quem integra o projeto, encerramento, publicação com recortes 24/3 e sem dados de avaliadores) e unitários. No navegador: login pelo link volta à votação, voto registrado, aluno da turma redirecionado, filtro com 115/1/116 |
 
+## Formulário de avaliação (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Controle de nota com trilho de largura constante, área de toque de 44 px, marcador de 28–32 px, marcas da escala e faixas da rubrica, estado "sem nota", botões − e +; barra fixa com progresso e ações; projeto recolhível no celular; cópia local gravada com atraso | Varredura de 0 a 10 em 360, 375, 768, 1024 e 1280 px: largura do trilho, altura do bloco e posição do critério seguinte constantes, sem rolagem horizontal; toque no trilho vazio, teclado e envio completo testados. Antes: trilho variava 162–219 px no celular e a linha alternava 38/70 px |
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

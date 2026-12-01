@@ -1,14 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { ExternalLink } from 'lucide-react'
+import { ChevronDown, ExternalLink } from 'lucide-react'
 import type { Timestamp } from 'firebase/firestore'
-import { type CycleDoc, type Feedback, type Scores, MAX_FEEDBACK_LENGTH, assignmentIdFor, formatScore, rubricLabel, weightedScore, withDefaultDescriptions } from '@avaliaif/shared'
+import { type CycleDoc, type Feedback, type Scores, MAX_FEEDBACK_LENGTH, assignmentIdFor, formatScore, weightedScore, withDefaultDescriptions } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useActor } from '../../contexts/AuthContext.tsx'
 import { useAction, useAsync } from '../../hooks/useAsync.ts'
 import { loadPublicCycle, publicEvaluationId, saveEvaluation, savePublicEvaluation } from '../../services/operations.ts'
 import { type Crumb, PageHeader } from '../../components/layout/Shell.tsx'
-import { Alert, Badge, Button, Card, Field, Spinner, Textarea } from '../../components/ui/index.tsx'
+import { Alert, Badge, Button, Card, Field, Spinner, Textarea, cx } from '../../components/ui/index.tsx'
+import { ScoreInput } from '../../components/score/ScoreInput.tsx'
 import { formatDateTime } from '../../utils/format.ts'
 import { useStudentCycle } from './StudentCyclePage.tsx'
 
@@ -78,6 +79,7 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
   const [form, setForm] = useState<LocalDraft | null>(null)
   const [dirty, setDirty] = useState(false)
   const [serverSavedAt, setServerSavedAt] = useState<number | null>(null)
+  const [showProject, setShowProject] = useState(false)
 
   useEffect(() => {
     if (form) return
@@ -97,8 +99,11 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
     setServerSavedAt(serverTime || null)
   }, [evaluation, storageId, form])
 
+  // Cópia no navegador com atraso: não grava a cada passo do arraste.
   useEffect(() => {
-    if (form && dirty) writeLocal(storageId, { ...form, savedAt: Date.now() })
+    if (!form || !dirty) return
+    const timer = setTimeout(() => writeLocal(storageId, { ...form, savedAt: Date.now() }), 500)
+    return () => clearTimeout(timer)
   }, [form, dirty, storageId])
 
   useEffect(() => {
@@ -106,6 +111,12 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
     window.addEventListener('beforeunload', warn)
     return () => window.removeEventListener('beforeunload', warn)
   }, [dirty])
+
+  // Callback estável: cada critério só é redesenhado quando o próprio valor muda.
+  const changeScore = useCallback((criterionId: string, raw: string) => {
+    setForm((current) => (current ? { ...current, scores: { ...current.scores, [criterionId]: raw } } : current))
+    setDirty(true)
+  }, [])
 
   const parsed = useMemo(() => {
     if (!form) return { scores: {} as Record<string, number>, errors: {} as Record<string, string> }
@@ -121,17 +132,27 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
     return { scores, errors }
   }, [form, cycle])
 
+  const criteria = useMemo(() => withDefaultDescriptions(cycle.criteria), [cycle.criteria])
+
   if (!form) return <Spinner />
 
   const now = Date.now()
   const windowOpen = cycle.status === 'open' && now >= cycle.startAt.toMillis() && now < cycle.endAt.toMillis()
   const submitted = evaluation?.status === 'submitted'
   const editable = windowOpen && (!submitted || cycle.settings.allowEvaluationEditing)
-  const complete = cycle.criteria.every((criterion) => criterion.id in parsed.scores)
+  const answered = cycle.criteria.filter((criterion) => criterion.id in parsed.scores).length
+  const complete = answered === cycle.criteria.length
   const hasErrors = Object.keys(parsed.errors).length > 0
   const feedbackMissing = (cycle.settings.requirePositiveFeedback && !form.strengths.trim()) || (cycle.settings.requireImprovementFeedback && !form.improvements.trim())
   const preview = complete ? weightedScore(parsed.scores, cycle.criteria, cycle.settings.scoreScale) : null
   const update = (patch: Partial<LocalDraft>) => { setForm({ ...form, ...patch }); setDirty(true) }
+  const status = hasErrors
+    ? 'Corrija as notas fora do intervalo.'
+    : !complete ? `Faltam ${cycle.criteria.length - answered} critério(s).`
+    : feedbackMissing ? 'Preencha os comentários obrigatórios.'
+    : dirty ? 'Alterações guardadas neste navegador; envie para salvar no servidor.'
+    : serverSavedAt ? `Salvo no servidor em ${new Date(serverSavedAt).toLocaleString('pt-BR')}.`
+    : 'Pronto para enviar.'
 
   const persist = (submit: boolean) => action.run(submit ? 'submit' : 'draft', async () => {
     await save({
@@ -146,6 +167,8 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
     if (submit) afterSubmit()
   }, submit ? 'Avaliação enviada.' : 'Rascunho salvo no servidor. Ele ainda não conta como avaliação concluída.')
 
+  const links = ([['Repositório', project.repositoryUrl], ['Aplicação', project.applicationUrl], ['Vídeo de apresentação', project.videoUrl]] as const).filter(([, url]) => url)
+
   return (
     <>
       <PageHeader
@@ -154,44 +177,48 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
         subtitle={<span className="flex flex-wrap items-center gap-2">{project.teamName} <Badge tone={submitted ? 'success' : evaluation ? 'pending' : 'neutral'}>{submitted ? `Enviada (revisão ${evaluation!.revision})` : evaluation ? 'Rascunho' : 'Não iniciada'}</Badge></span>}
       />
       {note && <div className="mb-6"><Alert tone="info">{note}</Alert></div>}
-      <div className="grid gap-6 lg:grid-cols-[1fr_2fr]">
-        <Card title="Sobre o projeto">
-          {project.imageUrl && <img src={project.imageUrl} alt="" className="mb-3 max-h-48 w-full rounded-lg object-cover" referrerPolicy="no-referrer" />}
-          {project.description && <p className="whitespace-pre-wrap text-sm">{project.description}</p>}
-          {project.instructions && <><h3 className="mt-3 text-sm font-semibold">Instruções</h3><p className="whitespace-pre-wrap text-sm">{project.instructions}</p></>}
-          <div className="mt-3 flex flex-col gap-1 text-sm">
-            {([['Repositório', project.repositoryUrl], ['Aplicação', project.applicationUrl], ['Vídeo de apresentação', project.videoUrl]] as const).filter(([, url]) => url).map(([label, url]) => (
-              <a key={label} className="inline-flex items-center gap-1 text-brand-700 hover:underline" href={url} target="_blank" rel="noreferrer">{label} <ExternalLink className="size-3" aria-hidden /></a>
-            ))}
-          </div>
-        </Card>
-        <form onSubmit={(event) => { event.preventDefault(); void persist(true) }} className="space-y-6">
-          {!windowOpen && <Alert tone="info">{cycle.status === 'editing' ? 'As avaliações estão pausadas enquanto o servidor ajusta o ciclo. O que você salvou está preservado; volte quando ele reabrir.' : cycle.status === 'open' && now < cycle.startAt.toMillis() ? `As avaliações abrem em ${formatDateTime(cycle.startAt)}.` : 'O período de avaliação está fechado. Você pode apenas consultar sua resposta.'}</Alert>}
-          {windowOpen && submitted && !cycle.settings.allowEvaluationEditing && <Alert tone="info">Este ciclo não permite editar avaliações enviadas.</Alert>}
-          {dirty && <Alert tone="pending">Há alterações ainda não salvas no servidor. Elas estão guardadas neste navegador.</Alert>}
+      {!windowOpen && <div className="mb-6"><Alert tone="info">{cycle.status === 'editing' ? 'As avaliações estão pausadas enquanto o servidor ajusta o ciclo. O que você salvou está preservado; volte quando ele reabrir.' : cycle.status === 'open' && now < cycle.startAt.toMillis() ? `As avaliações abrem em ${formatDateTime(cycle.startAt)}.` : 'O período de avaliação está fechado. Você pode apenas consultar sua resposta.'}</Alert></div>}
+      {windowOpen && submitted && !cycle.settings.allowEvaluationEditing && <div className="mb-6"><Alert tone="info">Este ciclo não permite editar avaliações enviadas.</Alert></div>}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+        {/* No celular o projeto fica recolhido para os critérios aparecerem antes; no desktop, fixo ao lado. */}
+        <aside className="min-w-0 lg:sticky lg:top-4 lg:self-start">
+          <section className="rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200 sm:p-6">
+            <button type="button" className="flex w-full items-center justify-between gap-2 text-left lg:pointer-events-none" aria-expanded={showProject} onClick={() => setShowProject(!showProject)}>
+              <h2 className="text-lg font-semibold">Sobre o projeto</h2>
+              <ChevronDown className={cx('size-5 text-slate-500 transition-transform lg:hidden', showProject && 'rotate-180')} aria-hidden />
+            </button>
+            <div className={cx('mt-3', showProject ? 'block' : 'hidden lg:block')}>
+              {project.imageUrl && <img src={project.imageUrl} alt="" className="mb-3 max-h-48 w-full rounded-lg object-cover" referrerPolicy="no-referrer" />}
+              {project.description && <p className="whitespace-pre-wrap text-sm">{project.description}</p>}
+              {project.instructions && <><h3 className="mt-3 text-sm font-semibold">Instruções</h3><p className="whitespace-pre-wrap text-sm">{project.instructions}</p></>}
+              {links.length > 0 && (
+                <div className="mt-3 flex flex-col gap-1 text-sm">
+                  {links.map(([label, url]) => (
+                    <a key={label} className="inline-flex items-center gap-1 text-brand-700 hover:underline" href={url} target="_blank" rel="noreferrer">{label} <ExternalLink className="size-3" aria-hidden /></a>
+                  ))}
+                </div>
+              )}
+            </div>
+          </section>
+        </aside>
+        <form onSubmit={(event) => { event.preventDefault(); void persist(true) }} className="min-w-0 space-y-6">
           <Card title="Notas por critério">
-            <fieldset disabled={!editable} className="space-y-5">
-              <legend className="sr-only">Notas por critério</legend>
-              {withDefaultDescriptions(cycle.criteria).map((criterion) => {
-                const raw = form.scores[criterion.id] ?? ''
-                const value = parsed.scores[criterion.id]
-                const label = value !== undefined ? rubricLabel((value / criterion.maxScore) * cycle.settings.scoreScale, cycle.settings.scoreScale, cycle.rubric) : ''
-                return (
-                  <Field key={criterion.id} label={`${criterion.name} (0 a ${criterion.maxScore}) · peso ${criterion.weight}`} hint={criterion.description || undefined} error={parsed.errors[criterion.id]}>
-                    {(id, describedBy) => (
-                      <div className="flex flex-wrap items-center gap-3">
-                        <input type="range" min={0} max={criterion.maxScore} step={criterion.maxScore <= 10 ? 0.5 : 1} value={value ?? 0} aria-label={`${criterion.name} — controle deslizante`}
-                          onChange={(e) => update({ scores: { ...form.scores, [criterion.id]: e.target.value } })} className="min-w-40 flex-1 accent-brand-600" />
-                        <input id={id} aria-describedby={describedBy} inputMode="decimal" className="w-20 rounded-lg border border-slate-300 px-2 py-1.5 text-right tabular-nums" value={raw}
-                          onChange={(e) => update({ scores: { ...form.scores, [criterion.id]: e.target.value } })} />
-                        {label && <Badge tone="info">{label}</Badge>}
-                      </div>
-                    )}
-                  </Field>
-                )
-              })}
-            </fieldset>
-            <p className="mt-4 text-sm text-slate-600">Nota ponderada estimada: <strong className="tabular-nums">{formatScore(preview)}</strong> / {cycle.settings.scoreScale}. A nota oficial é apurada pelo servidor.</p>
+            <p className="-mt-2 mb-4 text-sm text-slate-600">Arraste o marcador, toque no trilho, use − e + ou digite a nota.</p>
+            <div className="space-y-4">
+              {criteria.map((criterion) => (
+                <ScoreInput
+                  key={criterion.id}
+                  criterion={criterion}
+                  raw={form.scores[criterion.id] ?? ''}
+                  value={parsed.scores[criterion.id]}
+                  error={parsed.errors[criterion.id]}
+                  scale={cycle.settings.scoreScale}
+                  rubric={cycle.rubric}
+                  disabled={!editable}
+                  onChange={changeScore}
+                />
+              ))}
+            </div>
           </Card>
           {cycle.settings.allowComments && (
             <Card title="Feedback para a equipe">
@@ -209,12 +236,18 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
           {action.error && <Alert tone="danger" title="Não foi salvo">{action.error} Suas respostas continuam neste formulário e neste navegador.</Alert>}
           {action.notice && <Alert tone="success">{action.notice}</Alert>}
           {editable && (
-            <div className="flex flex-wrap items-center gap-2">
-              {allowDraft && !submitted && <Button variant="secondary" busy={action.busy === 'draft'} disabled={hasErrors} onClick={() => void persist(false)}>Salvar rascunho</Button>}
-              <Button type="submit" busy={action.busy === 'submit'} disabled={!complete || hasErrors || feedbackMissing}>{submitted ? 'Salvar alterações' : 'Enviar avaliação'}</Button>
-              <span className="text-xs text-slate-500">
-                {hasErrors ? 'Corrija as notas fora do intervalo.' : !complete ? 'Preencha todos os critérios para enviar.' : feedbackMissing ? 'Preencha os comentários obrigatórios.' : serverSavedAt ? `Última gravação no servidor: ${new Date(serverSavedAt).toLocaleString('pt-BR')}` : 'Ainda não salvo no servidor.'}
-              </span>
+            /* Barra fixa: progresso, nota estimada e ações sempre à mão, com altura constante. */
+            <div className="sticky bottom-0 z-10 -mx-4 border-t border-slate-200 bg-white/95 px-4 pt-3 shadow-[0_-4px_12px_rgb(15_23_42/0.06)] backdrop-blur sm:mx-0 sm:rounded-xl sm:border sm:px-4" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-semibold tabular-nums">{answered}/{cycle.criteria.length} critérios · nota {formatScore(preview)}</p>
+                  <p className="truncate text-xs text-slate-500" aria-live="polite">{status}</p>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  {allowDraft && !submitted && <Button variant="secondary" busy={action.busy === 'draft'} disabled={hasErrors} onClick={() => void persist(false)}>Rascunho</Button>}
+                  <Button type="submit" busy={action.busy === 'submit'} disabled={!complete || hasErrors || feedbackMissing}>{submitted ? 'Salvar' : 'Enviar'}</Button>
+                </div>
+              </div>
             </div>
           )}
         </form>

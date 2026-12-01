@@ -1,12 +1,16 @@
 import { useMemo, useState } from 'react'
 import { CheckCircle2, CircleDashed, Eye, MinusCircle, PencilLine } from 'lucide-react'
-import { formatScore, planOpening, rubricLabel, weightedScore, withDefaultDescriptions } from '@avaliaif/shared'
+import { formatScore, planOpening, weightedScore, withDefaultDescriptions } from '@avaliaif/shared'
+import { ScoreInput } from '../../../components/score/ScoreInput.tsx'
 import { db } from '../../../config/firebase.ts'
 import { useAsync } from '../../../hooks/useAsync.ts'
 import { listAssignments, listEvaluations, listParticipants } from '../../../services/operations.ts'
 import { Alert, Badge, Button, Card, Field, Modal, ProgressBar, Select, Spinner, type Tone } from '../../../components/ui/index.tsx'
 import { formatDateTime } from '../../../utils/format.ts'
 import type { CycleContext } from './types.ts'
+
+/** O formulário desta aba é só para leitura. */
+const ignoreChange = () => undefined
 
 interface Row {
   assignmentId: string
@@ -111,20 +115,18 @@ const StudentViewTab = ({ context, initialEmail }: { context: CycleContext; init
           <div className="space-y-4 text-sm">
             <p className="rounded-lg bg-sky-50 p-2 text-xs text-sky-900">Visualização do servidor: campos desativados{evaluation ? `; respostas atuais do aluno (${evaluation.status === 'submitted' ? 'enviada' : 'rascunho'})` : ''}.</p>
             {project.description && <p className="whitespace-pre-wrap">{project.description}</p>}
-            {withDefaultDescriptions(cycle.criteria).map((criterion) => {
-              const value = evaluation?.scores[criterion.id]
-              return (
-                <div key={criterion.id}>
-                  <p className="font-medium">{criterion.name} (0 a {criterion.maxScore}) · peso {criterion.weight}</p>
-                  {criterion.description && <p className="text-xs text-slate-500">{criterion.description}</p>}
-                  <div className="mt-1 flex items-center gap-3">
-                    <input type="range" disabled min={0} max={criterion.maxScore} value={value ?? 0} aria-label={criterion.name} className="flex-1 accent-brand-600" />
-                    <span className="w-12 text-right tabular-nums">{value ?? '—'}</span>
-                    {value !== undefined && <Badge tone="info">{rubricLabel((value / criterion.maxScore) * cycle.settings.scoreScale, cycle.settings.scoreScale, cycle.rubric)}</Badge>}
-                  </div>
-                </div>
-              )
-            })}
+            {withDefaultDescriptions(cycle.criteria).map((criterion) => (
+              <ScoreInput
+                key={criterion.id}
+                criterion={criterion}
+                raw={evaluation?.scores[criterion.id] !== undefined ? String(evaluation.scores[criterion.id]) : ''}
+                value={evaluation?.scores[criterion.id]}
+                scale={cycle.settings.scoreScale}
+                rubric={cycle.rubric}
+                disabled
+                onChange={ignoreChange}
+              />
+            ))}
             {evaluation && <p>Nota ponderada: <strong>{formatScore(weightedScore(evaluation.scores, cycle.criteria, cycle.settings.scoreScale))}</strong></p>}
             {cycle.settings.allowComments && (
               <>
