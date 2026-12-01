@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Copy, Plus, Upload } from 'lucide-react'
+import { Copy, FileText, Plus, Upload } from 'lucide-react'
 import {
   DEFAULT_CRITERIA,
   withDefaultDescriptions,
@@ -15,6 +15,8 @@ import {
   MAX_CLASS_EDITORS,
   parseRoster,
   planRosterSync,
+  parseSigaaParticipants,
+  sigaaRosterEntries,
 } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useActor } from '../../contexts/AuthContext.tsx'
@@ -35,9 +37,10 @@ import {
   updateClass,
 } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
-import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Select, Spinner, Tabs, Textarea } from '../../components/ui/index.tsx'
+import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Select, Spinner, Tabs, Textarea, buttonClass, cx } from '../../components/ui/index.tsx'
 import { ClassForm } from './ClassForm.tsx'
 import { phaseTone, toLocalInput, fromLocalInput, formatDateTime } from '../../utils/format.ts'
+import { readPdfText } from '../../utils/sigaaPdf.ts'
 
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000)
 
@@ -49,6 +52,19 @@ const MembersTab = ({ classId }: { classId: string }) => {
   const [summary, setSummary] = useState<ImportSummary | null>(null)
   const [filter, setFilter] = useState('')
   const [removeMissing, setRemoveMissing] = useState(true)
+  const [sigaa, setSigaa] = useState<{ file: string; found: number; declared: number | null; withoutUser: string[] } | null>(null)
+  const importSigaa = (file: File) => action.run('sigaa', async () => {
+    setSigaa(null)
+    setSummary(null)
+    const result = parseSigaaParticipants(await readPdfText(file))
+    if (result.students.length === 0) {
+      throw new Error('Nenhum aluno encontrado no PDF. Confira se ele foi gerado da página Participantes do SIGAA, imprimindo o conteúdo selecionado.')
+    }
+    const quote = (value: string) => (/[",;]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
+    const rows = sigaaRosterEntries(result.students).map((entry) => [entry.email, entry.name, entry.studentNumber].map(quote).join(','))
+    setText(['email,nome,matricula', ...rows].join('\n'))
+    setSigaa({ file: file.name, found: result.students.length, declared: result.declaredCount, withoutUser: result.withoutUser })
+  })
   const preview = useMemo(() => (text.trim() ? parseRoster(text) : null), [text])
   const plan = useMemo(() => (preview ? planRosterSync(members.data ?? [], preview.entries) : null), [preview, members.data])
   const classify = (entry: RosterEntry) => {
@@ -61,6 +77,7 @@ const MembersTab = ({ classId }: { classId: string }) => {
     const result = await importMembers(db, classId, entries, { removeMissing: sync })
     setSummary(result)
     setText('')
+    setSigaa(null)
     setSingle({ email: '', name: '' })
     await members.reload()
   })
@@ -70,6 +87,36 @@ const MembersTab = ({ classId }: { classId: string }) => {
   return (
     <div className="grid gap-6 lg:grid-cols-[1fr_1.2fr]">
       <div className="space-y-6">
+        <Card title="Importar do SIGAA">
+          <p className="-mt-2 mb-3 text-sm text-slate-600">Traz nome, matrícula e e-mail institucional de todos os alunos da turma a partir da lista de participantes do SIGAA.</p>
+          <ol className="mb-3 list-decimal space-y-1 pl-5 text-sm">
+            <li>Entre no <a className="font-semibold text-brand-700 underline" href="https://sigaa.ifsc.edu.br/" target="_blank" rel="noreferrer">SIGAA</a> e abra a turma virtual da disciplina.</li>
+            <li>No menu da turma, clique em <strong>Participantes</strong>.</li>
+            <li>Selecione todo o conteúdo da página (<kbd className="rounded border border-slate-300 px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 px-1 text-xs">A</kbd>).</li>
+            <li>Imprima o selecionado (<kbd className="rounded border border-slate-300 px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 px-1 text-xs">P</kbd>): em "Mais configurações", marque <strong>Somente seleção</strong>.</li>
+            <li>Em "Destino", escolha <strong>Salvar como PDF</strong> e salve o arquivo.</li>
+            <li>Importe o PDF aqui, confira a prévia e confirme.</li>
+          </ol>
+          <label className={buttonClass('primary', cx('cursor-pointer', action.busy === 'sigaa' && 'pointer-events-none opacity-60'))}>
+            <FileText className="size-4" aria-hidden /> {action.busy === 'sigaa' ? 'Lendo o PDF…' : 'Importar PDF do SIGAA'}
+            <input type="file" accept=".pdf,application/pdf" className="sr-only" onChange={(event) => {
+              const file = event.target.files?.[0]
+              if (file) void importSigaa(file)
+              event.target.value = ''
+            }} />
+          </label>
+          <p className="mt-2 text-xs text-slate-500">O e-mail de cada aluno é o usuário do SIGAA com @aluno.ifsc.edu.br; e-mails pessoais do SIGAA são ignorados. O PDF é lido no seu navegador e não é enviado a nenhum servidor.</p>
+          {sigaa && (
+            <div className="mt-3 space-y-2">
+              <Alert tone={sigaa.declared !== null && sigaa.declared !== sigaa.found ? 'pending' : 'success'}>
+                {sigaa.found} aluno(s) lido(s) de {sigaa.file}
+                {sigaa.declared !== null && (sigaa.declared === sigaa.found ? `, o mesmo total informado pelo SIGAA (${sigaa.declared}).` : `, mas o SIGAA informa ${sigaa.declared}. Confira se toda a página foi selecionada antes de imprimir.`)}
+                {sigaa.declared === null && '.'} Confira a prévia abaixo e confirme.
+              </Alert>
+              {sigaa.withoutUser.length > 0 && <Alert tone="pending" title="Sem usuário no SIGAA (não importados)">{sigaa.withoutUser.join(', ')}</Alert>}
+            </div>
+          )}
+        </Card>
         <Card title="Incluir aluno">
           <form className="space-y-3" onSubmit={(event) => {
             event.preventDefault()
@@ -121,7 +168,7 @@ const MembersTab = ({ classId }: { classId: string }) => {
             )}
             <div className="mt-3 flex gap-2">
               <Button busy={action.busy === 'import'} disabled={preview.entries.length === 0} onClick={() => void runImport(preview.entries, removeMissing)}>Confirmar importação</Button>
-              <Button variant="secondary" onClick={() => setText('')}>Descartar</Button>
+              <Button variant="secondary" onClick={() => { setText(''); setSigaa(null) }}>Descartar</Button>
             </div>
           </Card>
         )}
