@@ -35,6 +35,25 @@ service cloud.firestore {
       return value is string && value.matches('[a-z0-9._%+-]+@aluno[.]ifsc[.]edu[.]br');
     }
 
+    function isStaffEmail(value) {
+      return value is string && value.matches('[a-z0-9._%+-]+@ifsc[.]edu[.]br');
+    }
+
+    // Co-servidores da turma (até 10 e-mails institucionais), validados sem laços.
+    function editorOk(list, i) {
+      return list.size() <= i || isStaffEmail(list[i]);
+    }
+
+    function validEditors(list) {
+      return list is list && list.size() <= 10
+        && editorOk(list, 0) && editorOk(list, 1) && editorOk(list, 2) && editorOk(list, 3) && editorOk(list, 4)
+        && editorOk(list, 5) && editorOk(list, 6) && editorOk(list, 7) && editorOk(list, 8) && editorOk(list, 9);
+    }
+
+    function editorsOf(data) {
+      return data.get('editorEmails', []);
+    }
+
     // ---------- Caminhos ----------
 
     function classPath(classId) {
@@ -49,10 +68,12 @@ service cloud.firestore {
       return /databases/$(database)/documents/classes/$(classId)/auditLogs/$(logId);
     }
 
+    // Pode gerenciar o conteúdo da turma: o dono ou um co-servidor cadastrado por ele.
     function isOwner(classId) {
       return isStaff()
         && exists(classPath(classId))
-        && get(classPath(classId)).data.ownerUid == request.auth.uid;
+        && (get(classPath(classId)).data.ownerUid == request.auth.uid
+            || myEmail() in editorsOf(get(classPath(classId)).data));
     }
 
     function memberPath(classId) {
@@ -155,7 +176,9 @@ service cloud.firestore {
       function validClass() {
         let d = request.resource.data;
         return d.keys().hasOnly(['name', 'campus', 'course', 'subject', 'year', 'semester', 'description',
-            'ownerUid', 'ownerEmail', 'status', 'createdAt', 'updatedAt'])
+            'ownerUid', 'ownerEmail', 'editorEmails', 'status', 'createdAt', 'updatedAt'])
+          && validEditors(editorsOf(d))
+          && !(d.ownerEmail in editorsOf(d))
           && str(d.name, 1, 120)
           && str(d.campus, 0, 120) && str(d.course, 0, 120) && str(d.subject, 0, 120)
           && d.year is int && d.year >= 2000 && d.year <= 2100
@@ -165,15 +188,24 @@ service cloud.firestore {
           && d.updatedAt == request.time;
       }
 
-      allow get: if (isStaff() && resource.data.ownerUid == request.auth.uid) || isActiveMember(classId);
-      allow list: if isStaff() && resource.data.ownerUid == request.auth.uid;
+      function canManage() {
+        return isStaff() && (resource.data.ownerUid == request.auth.uid || myEmail() in editorsOf(resource.data));
+      }
+
+      allow get: if canManage() || isActiveMember(classId);
+      // Consultas: "ownerUid == eu" ou "editorEmails array-contains eu".
+      allow list: if canManage();
       allow create: if isStaff() && validClass()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.ownerEmail == myEmail()
         && request.resource.data.status == 'active'
         && request.resource.data.createdAt == request.time;
-      allow update: if isStaff() && resource.data.ownerUid == request.auth.uid && validClass()
-        && unchanged(['ownerUid', 'ownerEmail', 'createdAt']);
+      // O dono altera tudo, inclusive co-servidores e arquivamento; co-servidores, só os dados da turma.
+      allow update: if canManage() && validClass()
+        && unchanged(['ownerUid', 'ownerEmail', 'createdAt'])
+        && (resource.data.ownerUid == request.auth.uid
+            || (editorsOf(request.resource.data) == editorsOf(resource.data)
+                && request.resource.data.status == resource.data.status));
       allow delete: if false;
 
       // ----- Matrículas: id do documento = e-mail normalizado do aluno -----

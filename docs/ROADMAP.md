@@ -24,7 +24,8 @@
 | Composição da nota acadêmica | Entregue (opcional por ciclo) |
 | Notificações no sistema | Adiada: exigiria leituras extras por visita; reavaliar com a cota medida |
 | Inclusão tardia de aluno em ciclo aberto | Adiada: hoje se resolve com dispensa ou novo ciclo |
-| Compartilhamento entre servidores, e-mail, bancas, SIGAA, entre turmas, certificados, IA | Futuras, conforme a proposta |
+| Compartilhamento de turmas entre servidores | Entregue em 01/12/2026: co-servidores por e-mail, sem gerenciar a lista nem arquivar |
+| E-mail, bancas, SIGAA, entre turmas, certificados, IA | Futuras, conforme a proposta |
 
 ## Ensaio e prévia (01/12/2026)
 

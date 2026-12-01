@@ -32,6 +32,8 @@ interface ClassDoc<T = TimestampLike> {
   description: string
   ownerUid: string
   ownerEmail: string
+  /** Co-servidores com permissão de gerenciar a turma (ausente em turmas antigas). */
+  editorEmails?: string[]
   status: ClassStatus
   createdAt: T
   updatedAt: T

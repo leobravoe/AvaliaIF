@@ -10,6 +10,8 @@ import {
   derivePhase,
   isStudentEmail,
   normalizeEmail,
+  isStaffEmail,
+  MAX_CLASS_EDITORS,
   parseRoster,
   planRosterSync,
 } from '@avaliaif/shared'
@@ -28,6 +30,7 @@ import {
   listOwnClasses,
   listTemplates,
   setMemberStatus,
+  setClassEditors,
   updateClass,
 } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
@@ -251,6 +254,58 @@ const CyclesTab = ({ classId, classActive }: { classId: string; classActive: boo
   )
 }
 
+const EditorsCard = ({ classId, ownerEmail, editors, isOwner, onChange }: { classId: string; ownerEmail: string; editors: string[]; isOwner: boolean; onChange: () => Promise<void> }) => {
+  const actor = useActor()
+  const action = useAction()
+  const [email, setEmail] = useState('')
+  const normalized = normalizeEmail(email)
+  const error = email && !isStaffEmail(normalized)
+    ? 'Use um e-mail institucional de servidor (@ifsc.edu.br).'
+    : normalized === normalizeEmail(ownerEmail) || editors.includes(normalized) ? 'Este servidor já tem acesso.' : undefined
+  const save = (next: string[], success: string) => action.run('editors', async () => {
+    await setClassEditors(db, actor, classId, next)
+    setEmail('')
+    await onChange()
+  }, success)
+
+  return (
+    <Card title="Servidores com acesso">
+      <p className="mb-3 text-sm text-slate-600">
+        Co-servidores gerenciam alunos, ciclos, projetos, apuração e publicação desta turma como o responsável. Somente o responsável altera esta lista e arquiva a turma.
+      </p>
+      <ul className="mb-3 divide-y divide-slate-100 text-sm">
+        <li className="flex items-center justify-between gap-2 py-2"><span className="truncate">{ownerEmail}</span><Badge tone="success">Responsável</Badge></li>
+        {editors.map((item) => (
+          <li key={item} className="flex items-center justify-between gap-2 py-2">
+            <span className="truncate">{item}</span>
+            {isOwner
+              ? <Button variant="ghost" className="min-h-8 px-2 text-xs" busy={action.busy === 'editors'} onClick={() => {
+                  if (window.confirm(`Remover o acesso de ${item} a esta turma?`)) void save(editors.filter((value) => value !== item), 'Acesso removido.')
+                }}>Remover<span className="sr-only"> {item}</span></Button>
+              : <Badge tone="info">Co-servidor</Badge>}
+          </li>
+        ))}
+      </ul>
+      {isOwner ? (
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+          event.preventDefault()
+          if (!error && normalized) void save([...editors, normalized], 'Servidor adicionado. Ele verá a turma em "Minhas turmas" ao entrar.')
+        }}>
+          <div className="min-w-56 flex-1">
+            <Field label="Adicionar servidor" error={error}>{(id, d) => <Input id={id} aria-describedby={d} type="email" placeholder="colega@ifsc.edu.br" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
+          </div>
+          <Button type="submit" busy={action.busy === 'editors'} disabled={!normalized || Boolean(error) || editors.length >= MAX_CLASS_EDITORS}>Adicionar</Button>
+        </form>
+      ) : (
+        <p className="text-xs text-slate-500">Você acessa esta turma como co-servidor.</p>
+      )}
+      {editors.length >= MAX_CLASS_EDITORS && <p className="mt-2 text-xs text-slate-500">Limite de {MAX_CLASS_EDITORS} co-servidores atingido.</p>}
+      {action.error && <div className="mt-3"><Alert tone="danger">{action.error}</Alert></div>}
+      {action.notice && <div className="mt-3"><Alert tone="success">{action.notice}</Alert></div>}
+    </Card>
+  )
+}
+
 const ClassPage = () => {
   const { classId = '' } = useParams()
   const actor = useActor()
@@ -291,13 +346,16 @@ const ClassPage = () => {
                 <p className="mb-3 text-sm text-slate-600">Cria outra turma com a mesma estrutura, opcionalmente com os alunos ativos.</p>
                 <Button variant="secondary" onClick={() => { setDupForm({ name: `${data.name} (cópia)`, copyMembers: true }); setDupOpen(true) }}>Duplicar turma</Button>
               </Card>
-              <Card title="Arquivar">
-                <p className="mb-3 text-sm text-slate-600">Turmas arquivadas não aceitam novos ciclos nem avaliações. Resultados publicados continuam disponíveis.</p>
-                <Button variant={data.status === 'active' ? 'danger' : 'secondary'} busy={action.busy === 'archive'} onClick={() => void action.run('archive', async () => {
-                  await updateClass(db, classId, { ...data, status: data.status === 'active' ? 'archived' : 'active' })
-                  await turma.reload()
-                })}>{data.status === 'active' ? 'Arquivar turma' : 'Reativar turma'}</Button>
-              </Card>
+              <EditorsCard classId={classId} ownerEmail={data.ownerEmail} editors={data.editorEmails ?? []} isOwner={data.ownerUid === actor.uid} onChange={turma.reload} />
+              {data.ownerUid === actor.uid && (
+                <Card title="Arquivar">
+                  <p className="mb-3 text-sm text-slate-600">Turmas arquivadas não aceitam novos ciclos nem avaliações. Resultados publicados continuam disponíveis.</p>
+                  <Button variant={data.status === 'active' ? 'danger' : 'secondary'} busy={action.busy === 'archive'} onClick={() => void action.run('archive', async () => {
+                    await updateClass(db, classId, { ...data, status: data.status === 'active' ? 'archived' : 'active' })
+                    await turma.reload()
+                  })}>{data.status === 'active' ? 'Arquivar turma' : 'Reativar turma'}</Button>
+                </Card>
+              )}
             </div>
           </div>
         )}

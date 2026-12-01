@@ -43,6 +43,8 @@ import {
   listProjects,
   getClass,
   updateClass,
+  setClassEditors,
+  listOwnClasses,
 } from '../../frontend/src/services/operations.ts'
 import { type Person, fullScores, hour, person, seedClass, setupEnvironment, studentEmail, teams } from './helpers.ts'
 
@@ -161,6 +163,54 @@ describe('isolamento de turmas', () => {
     await assertFails(setDoc(doc(s.db, 'classes', classId, 'members', 'novo@aluno.ifsc.edu.br'), {
       classId, email: 'novo@aluno.ifsc.edu.br', name: '', studentNumber: '', status: 'active', addedAt: serverTimestamp(), updatedAt: serverTimestamp(),
     }))
+  })
+})
+
+describe('co-servidores', () => {
+  it('o dono compartilha a turma; o co-servidor gerencia tudo, exceto a lista e o arquivamento', async () => {
+    const { classId } = await seedClass(staff, { open: false })
+    const colleague = person(env, 'staff3', 'colega@ifsc.edu.br')
+    // Antes de ser adicionado: sem acesso.
+    await assertFails(getDoc(doc(colleague.db, 'classes', classId)))
+    expect(await listOwnClasses(colleague.db, colleague)).toEqual([])
+
+    await setClassEditors(staff.db, staff, classId, ['Colega@IFSC.edu.br'])
+    expect((await getClass(staff.db, classId)).editorEmails).toEqual(['colega@ifsc.edu.br'])
+    expect((await listOwnClasses(colleague.db, colleague)).map((item) => item.id)).toEqual([classId])
+
+    // Gerencia o conteúdo: dados da turma, alunos, ciclos, projetos e abertura.
+    const turma = await getClass(colleague.db, classId)
+    await assertSucceeds(updateClass(colleague.db, classId, { ...turma, description: 'Editada pelo colega' }))
+    await assertSucceeds(importMembers(colleague.db, classId, [{ email: 'novo@aluno.ifsc.edu.br', name: 'Novo', studentNumber: '' }]))
+    const cycles = await getDocs(collection(colleague.db, 'classes', classId, 'cycles'))
+    await assertSucceeds(openCycle(colleague.db, colleague, classId, cycles.docs[0]!.id))
+    await assertSucceeds(getDocs(collection(colleague.db, 'classes', classId, 'auditLogs')))
+
+    // Não altera a lista de co-servidores nem arquiva.
+    await expect(setClassEditors(colleague.db, colleague, classId, [])).rejects.toThrow('Somente o servidor responsável')
+    await assertFails(updateDoc(doc(colleague.db, 'classes', classId), { editorEmails: ['colega@ifsc.edu.br', 'outro@ifsc.edu.br'], updatedAt: serverTimestamp() }))
+    await assertFails(updateClass(colleague.db, classId, { ...turma, status: 'archived' }))
+    await assertFails(updateDoc(doc(colleague.db, 'classes', classId), { ownerUid: colleague.uid, updatedAt: serverTimestamp() }))
+
+    // Outros servidores continuam sem acesso; removido, o colega perde o acesso.
+    await assertFails(getDoc(doc(otherStaff.db, 'classes', classId)))
+    await setClassEditors(staff.db, staff, classId, [])
+    await assertFails(getDoc(doc(colleague.db, 'classes', classId)))
+    await assertFails(getDocs(collection(colleague.db, 'classes', classId, 'cycles')))
+  })
+
+  it('recusa e-mails de aluno, de outro domínio, do próprio dono e listas grandes', async () => {
+    const { classId } = await seedClass(staff, { open: false })
+    const write = (editorEmails: string[]) => updateDoc(doc(staff.db, 'classes', classId), { editorEmails, updatedAt: serverTimestamp() })
+    await assertFails(write([studentEmail(1)]))
+    await assertFails(write(['prof@gmail.com']))
+    await assertFails(write(['prof@ifsc.edu.br.evil.com']))
+    await assertFails(write([staff.email]))
+    await assertFails(write(Array.from({ length: 11 }, (_, i) => `s${i}@ifsc.edu.br`)))
+    await assertSucceeds(write(Array.from({ length: 10 }, (_, i) => `s${i}@ifsc.edu.br`)))
+    await expect(setClassEditors(staff.db, staff, classId, ['aluno@aluno.ifsc.edu.br'])).rejects.toThrow('institucionais')
+    // Aluno da turma não vira gestor por estar na lista de alunos.
+    await assertFails(updateClass(student(1).db, classId, { name: 'x' }))
   })
 })
 

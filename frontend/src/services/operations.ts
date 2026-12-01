@@ -43,12 +43,14 @@ import {
   type Scores,
   type StaffGradeDoc,
   type TemplateDoc,
+  MAX_CLASS_EDITORS,
   STUDENT_VISIBLE_CYCLE_STATUSES,
   WRITE_BATCH_LIMIT,
   buildPublication,
   chunk,
   computeReview,
   criteriaIndex,
+  isStaffEmail,
   normalizeEmail,
   planOpening,
   planProjectSync,
@@ -127,6 +129,7 @@ const createClass = async (db: Firestore, actor: Actor, input: ClassInput): Prom
     ...input,
     ownerUid: actor.uid,
     ownerEmail: normalizeEmail(actor.email),
+    editorEmails: [],
     status: 'active',
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -149,9 +152,32 @@ const updateClass = async (db: Firestore, classId: string, input: Partial<ClassI
   await updateDoc(classRef(db, classId), { ...changes, updatedAt: serverTimestamp() })
 }
 
+/** Turmas que o servidor gerencia: as próprias e as compartilhadas com ele por outro servidor. */
 const listOwnClasses = async (db: Firestore, actor: Actor) => {
-  const snapshot = await getDocs(query(collection(db, 'classes'), where('ownerUid', '==', actor.uid)))
-  return snapshot.docs.map((item) => withId<ClassDoc<Timestamp>>(item))
+  const [own, shared] = await Promise.all([
+    getDocs(query(collection(db, 'classes'), where('ownerUid', '==', actor.uid))),
+    // Tolera regras antigas ainda sem co-servidores: mostra ao menos as turmas próprias.
+    getDocs(query(collection(db, 'classes'), where('editorEmails', 'array-contains', normalizeEmail(actor.email)))).catch(() => ({ docs: [] })),
+  ])
+  const byId = new Map([...own.docs, ...shared.docs].map((item) => [item.id, withId<ClassDoc<Timestamp>>(item)]))
+  return [...byId.values()]
+}
+
+const isClassOwner = (turma: { ownerUid: string }, actor: Actor) => turma.ownerUid === actor.uid
+
+/**
+ * Define os co-servidores da turma (somente o dono). Eles passam a gerenciar alunos, ciclos,
+ * projetos, apuração e publicação como o dono, mas não alteram esta lista nem arquivam a turma.
+ */
+const setClassEditors = async (db: Firestore, actor: Actor, classId: string, emails: string[]) => {
+  const turma = await getClass(db, classId)
+  if (!isClassOwner(turma, actor)) throw new OperationError('Somente o servidor responsável pela turma gerencia os co-servidores.')
+  const normalized = [...new Set(emails.map(normalizeEmail))]
+  const invalid = normalized.filter((email) => !isStaffEmail(email))
+  if (invalid.length) throw new OperationError('Use e-mails institucionais de servidor (@ifsc.edu.br).', invalid)
+  if (normalized.includes(normalizeEmail(turma.ownerEmail))) throw new OperationError('O responsável pela turma já tem acesso.')
+  if (normalized.length > MAX_CLASS_EDITORS) throw new OperationError(`Cadastre no máximo ${MAX_CLASS_EDITORS} co-servidores.`)
+  await updateDoc(classRef(db, classId), { editorEmails: normalized, updatedAt: serverTimestamp() })
 }
 
 const getClass = async (db: Firestore, classId: string) => {
@@ -941,6 +967,8 @@ export {
   createClass,
   updateClass,
   listOwnClasses,
+  isClassOwner,
+  setClassEditors,
   getClass,
   listMembers,
   importMembers,

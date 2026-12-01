@@ -2,6 +2,8 @@
 
 Front-end estático no **GitHub Pages**. Back-end no Firebase, limitado a **Authentication com Google** e **Firestore padrão**. Não há Cloud Functions nem servidor próprio. Toda garantia de integridade contra alunos e contra outros servidores está em [firestore.rules](../firestore.rules), e a suíte [tests/security](../tests/security/rules.test.ts) a demonstra nos emuladores.
 
+Nas tabelas abaixo, "dono" inclui os co-servidores da turma: a função `isOwner` das regras aceita o responsável ou um e-mail de `editorEmails`. Só o responsável altera essa lista e arquiva a turma.
+
 O servidor responsável executa a apuração e a publicação no próprio navegador. As regras impedem que essa sessão publique dados incompletos ou altere respostas. Contra erros do próprio servidor dentro da turma dele, a proteção é a conferência de consistência antes da publicação (RN33).
 
 ## Coleções
@@ -10,7 +12,7 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 | --- | --- | --- | --- |
 | `users/{uid}` | o próprio usuário | o próprio usuário | O papel deve coincidir com o domínio do token. Serve só como perfil; a autorização vem do token. |
 | `evaluationTemplates/{id}` | servidor dono | servidor dono | Critérios, rubrica e regras reutilizáveis. |
-| `classes/{classId}` | servidor dono | dono; aluno com matrícula ativa | Sem exclusão. Arquivamento por `status`. |
+| `classes/{classId}` | servidor dono; co-servidores (exceto `editorEmails` e `status`) | dono e co-servidores; aluno com matrícula ativa | Sem exclusão. Arquivamento por `status`, só pelo dono. `editorEmails` lista até 10 servidores `@ifsc.edu.br` que gerenciam a turma. |
 | `classes/{c}/members/{email}` | servidor dono | dono; o próprio aluno | O id é o e-mail normalizado. Reimportar não duplica. O aluno encontra as turmas por consulta de grupo `members where email == eu`. |
 | `classes/{c}/auditLogs/{id}` | servidor dono, só inclusão | dono | Toda transição crítica exige um registro novo na mesma requisição. |
 | `classes/{c}/cycles/{cycleId}` | servidor (transições); aluno (só o contador de envios) | dono; aluno, exceto em rascunho e abertura | Critérios embutidos com `criteriaIds` e `criteriaMax` para validação sem laços. Limite de 10 critérios. |

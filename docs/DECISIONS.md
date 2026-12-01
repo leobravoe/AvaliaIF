@@ -33,3 +33,7 @@ O navegador do servidor calcula e publica. Antes de publicar, recalcula a partir
 ## 30/11/2026 — Critérios embutidos no ciclo
 
 Os critérios ficam no documento do ciclo (no máximo 10), com `criteriaIds` e `criteriaMax`. As regras validam cada nota sem laços e congelam a configuração ao sair do rascunho. Mudanças substanciais exigem duplicar o ciclo.
+
+## 01/12/2026 — Co-servidores por turma
+
+A turma ganha `editorEmails`, com até 10 e-mails `@ifsc.edu.br` cadastrados pelo responsável. Nas regras, `isOwner` passa a aceitar o responsável ou um desses e-mails verificados. Os co-servidores gerenciam alunos, ciclos, projetos, apuração e publicação. Somente o responsável altera a lista e arquiva ou reativa a turma, e `ownerUid` não muda. O cadastro por e-mail permite incluir quem ainda não entrou no sistema. Consequências: a lista "Minhas turmas" faz duas consultas (próprias e `editorEmails array-contains`); remover um co-servidor retira o acesso imediatamente; a auditoria registra o e-mail de quem executou cada ação crítica.

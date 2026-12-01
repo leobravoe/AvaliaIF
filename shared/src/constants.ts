@@ -10,6 +10,8 @@ const MAX_PROJECT_MEMBERS = 20
 /** Operações por lote de escrita. O Firestore aceita 500; a margem cobre documentos auxiliares. */
 const WRITE_BATCH_LIMIT = 450
 const MIN_WAIVER_REASON = 5
+/** Limite de co-servidores por turma; as regras validam até este número sem laços. */
+const MAX_CLASS_EDITORS = 10
 
 const CYCLE_STATUSES = ['draft', 'opening', 'open', 'closed', 'published', 'archived'] as const
 const STUDENT_VISIBLE_CYCLE_STATUSES = ['open', 'closed', 'published', 'archived'] as const
@@ -79,6 +81,7 @@ export {
   MAX_PROJECT_MEMBERS,
   WRITE_BATCH_LIMIT,
   MIN_WAIVER_REASON,
+  MAX_CLASS_EDITORS,
   CYCLE_STATUSES,
   STUDENT_VISIBLE_CYCLE_STATUSES,
   RESULTS_VISIBILITY,

@@ -21,6 +21,11 @@ const roleForEmail = (email: string | null | undefined, verified: boolean): Role
   return null
 }
 
+const isStaffEmail = (email: string): boolean => {
+  const normalized = normalizeEmail(email)
+  return EMAIL_PATTERN.test(normalized) && domainOf(normalized) === STAFF_DOMAIN
+}
+
 const isStudentEmail = (email: string): boolean => {
   const normalized = normalizeEmail(email)
   return EMAIL_PATTERN.test(normalized) && domainOf(normalized) === STUDENT_DOMAIN
@@ -180,5 +185,5 @@ const planRosterSync = (existing: ExistingMember[], entries: RosterEntry[]): Ros
   return plan
 }
 
-export { planRosterSync, normalizeEmail, domainOf, roleForEmail, isStudentEmail, parseRoster, splitCsvLine }
+export { isStaffEmail, planRosterSync, normalizeEmail, domainOf, roleForEmail, isStudentEmail, parseRoster, splitCsvLine }
 export type { RosterEntry, RosterParseResult, ExistingMember, RosterSyncPlan }
