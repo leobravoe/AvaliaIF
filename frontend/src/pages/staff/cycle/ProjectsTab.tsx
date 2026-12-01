@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
-import { ExternalLink, Pencil, Plus, QrCode, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Download, ExternalLink, Pencil, Plus, QrCode, Trash2, Upload } from 'lucide-react'
+import { parseProjects, projectsToCsv } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useAction } from '../../../hooks/useAsync.ts'
-import { type ProjectInput, deleteProject, saveProject } from '../../../services/operations.ts'
+import { type ProjectInput, deleteProject, importProjects, saveProject } from '../../../services/operations.ts'
 import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Textarea } from '../../../components/ui/index.tsx'
 import type { CycleContext } from './types.ts'
 
@@ -51,6 +52,83 @@ const QrModal = ({ url, title, onClose }: { url: string | null; title: string; o
   )
 }
 
+const IMPORT_EXAMPLE = ['titulo,equipe,ordem,integrantes', 'Sistema de tarefas,Grupo A,1,ana@aluno.ifsc.edu.br;bruno@aluno.ifsc.edu.br', 'Portal de notícias,Grupo B,2,"Carla Souza', 'Daniel Lima"'].join('\n')
+
+const downloadText = (content: string, fileName: string) => {
+  const url = URL.createObjectURL(new Blob(['\uFEFF' + content], { type: 'text/csv;charset=utf-8' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext; open: boolean; onClose: () => void }) => {
+  const { classId, cycleId, members, projects } = context
+  const action = useAction()
+  const [text, setText] = useState('')
+  const roster = useMemo(() => members.filter((member) => member.status === 'active').map((member) => ({ email: member.email, name: member.name || member.email })), [members])
+  const result = useMemo(() => (text.trim() ? parseProjects(text, roster, projects.map((project) => project.id)) : null), [text, roster, projects])
+  const errors = result?.issues.filter((issue) => issue.severity === 'error') ?? []
+  const warnings = result?.issues.filter((issue) => issue.severity === 'warning') ?? []
+  const existingTitles = new Set(projects.map((project) => project.title.trim().toLowerCase()))
+  const assigned = new Set(result?.projects.flatMap((project) => project.members.map((member) => member.email)) ?? [])
+  const leftOut = roster.filter((person) => !assigned.has(person.email))
+  const isUpdate = (title: string) => existingTitles.has(title.trim().toLowerCase())
+
+  return (
+    <Modal title="Importar projetos" open={open} onClose={onClose} footer={
+      <>
+        <Button variant="secondary" onClick={onClose}>Cancelar</Button>
+        <Button busy={action.busy === 'import'} disabled={!result || result.projects.length === 0 || errors.length > 0} onClick={() => result && void action.run('import', async () => {
+          await importProjects(db, classId, cycleId, result.projects)
+          setText('')
+          onClose()
+          await context.reload()
+        })}>Importar {result?.projects.length ?? 0} projeto(s)</Button>
+      </>
+    }>
+      <div className="space-y-3 text-sm">
+        <p className="text-slate-600">
+          Cole as linhas de uma planilha (uma coluna com <em>Grupo A - Título</em> e outra com os nomes) ou um CSV com cabeçalho <code>titulo, equipe, ordem, integrantes</code> e, opcionalmente, <code>descricao, repositorio, aplicacao, video</code>.
+          Integrantes podem ser e-mails ou nomes, separados por quebra de linha ou ponto e vírgula. Projetos com o mesmo título são atualizados, não duplicados.
+        </p>
+        <Field label="Projetos">{(id) => <Textarea id={id} rows={7} value={text} placeholder={IMPORT_EXAMPLE} onChange={(e) => setText(e.target.value)} />}</Field>
+        <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-brand-700">
+          <Upload className="size-4" aria-hidden /> Escolher arquivo CSV
+          <input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" className="sr-only" onChange={async (event) => {
+            const file = event.target.files?.[0]
+            if (file) setText(await file.text())
+            event.target.value = ''
+          }} />
+        </label>
+        {errors.length > 0 && <Alert tone="danger" title="Corrija antes de importar"><ul className="list-disc pl-4">{errors.map((issue, i) => <li key={i}>Linha {issue.line}: {issue.message}</li>)}</ul></Alert>}
+        {warnings.length > 0 && <Alert tone="pending" title="Confira"><ul className="list-disc pl-4">{warnings.map((issue, i) => <li key={i}>Linha {issue.line}: {issue.message}</li>)}</ul></Alert>}
+        {result && result.projects.length > 0 && (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left">
+              <thead><tr className="text-slate-600"><th className="py-1 pr-2">Projeto</th><th className="pr-2">Equipe</th><th className="pr-2">Integrantes</th><th>Ação</th></tr></thead>
+              <tbody>
+                {result.projects.map((project) => (
+                  <tr key={project.id} className="border-t border-slate-100 align-top">
+                    <td className="py-1 pr-2 font-medium">{project.order}. {project.title}</td>
+                    <td className="pr-2">{project.teamName || '—'}</td>
+                    <td className="pr-2">{project.members.map((member) => <span key={member.email} className={member.approximate ? 'block text-amber-800' : 'block'}>{member.name}{member.approximate ? ' *' : ''}</span>)}</td>
+                    <td><Badge tone={isUpdate(project.title) ? 'pending' : 'success'}>{isUpdate(project.title) ? 'Atualizar' : 'Novo'}</Badge></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {result.projects.some((project) => project.members.some((member) => member.approximate)) && <p className="mt-1 text-xs text-amber-800">* associado por semelhança de nome.</p>}
+          </div>
+        )}
+        {result && leftOut.length > 0 && <Alert tone="info" title={`${leftOut.length} alunos ativos sem projeto nesta lista`}>{leftOut.map((person) => person.name).join(', ')}</Alert>}
+        {action.error && <Alert tone="danger">{action.error}</Alert>}
+      </div>
+    </Modal>
+  )
+}
+
 const ProjectsTab = ({ context }: { context: CycleContext }) => {
   const { classId, cycleId, cycle, projects, members } = context
   const editable = cycle.status === 'draft'
@@ -58,6 +136,7 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
   const [editing, setEditing] = useState<{ id: string | null; form: ProjectInput } | null>(null)
   const [memberFilter, setMemberFilter] = useState('')
   const [qr, setQr] = useState<{ url: string; title: string } | null>(null)
+  const [importing, setImporting] = useState(false)
   const activeMembers = members.filter((member) => member.status === 'active')
   const nameOf = new Map(members.map((member) => [member.email, member.name || member.email]))
   const takenBy = new Map(projects.flatMap((project) => project.memberEmails.map((email) => [email, project] as const)))
@@ -79,11 +158,13 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
         <Alert tone="pending" title={`${unassigned.length} alunos ativos sem projeto`}>{unassigned.slice(0, 8).map((m) => m.name || m.email).join(', ')}{unassigned.length > 8 ? '…' : ''}</Alert>
       )}
       {action.error && <Alert tone="danger">{action.error}</Alert>}
-      {editable && (
-        <div className="flex justify-end">
-          <Button icon={<Plus className="size-4" aria-hidden />} onClick={() => setEditing({ id: null, form: emptyProject(projects.length + 1) })}>Novo projeto</Button>
-        </div>
-      )}
+      <div className="flex flex-wrap justify-end gap-2">
+        {projects.length > 0 && (
+          <Button variant="ghost" icon={<Download className="size-4" aria-hidden />} onClick={() => downloadText(projectsToCsv(projects), 'projetos.csv')}>Exportar CSV</Button>
+        )}
+        {editable && <Button variant="secondary" icon={<Upload className="size-4" aria-hidden />} onClick={() => setImporting(true)}>Importar projetos</Button>}
+        {editable && <Button icon={<Plus className="size-4" aria-hidden />} onClick={() => setEditing({ id: null, form: emptyProject(projects.length + 1) })}>Novo projeto</Button>}
+      </div>
       {projects.length === 0 ? <Empty title="Nenhum projeto cadastrado">Cadastre os projetos e selecione os integrantes entre os alunos da turma.</Empty> : (
         <ul className="grid gap-4 md:grid-cols-2">
           {projects.map((project) => (
@@ -159,6 +240,7 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
           </div>
         )}
       </Modal>
+      <ImportProjectsModal context={context} open={importing} onClose={() => setImporting(false)} />
       <QrModal url={qr?.url ?? null} title={qr?.title ?? ''} onClose={() => setQr(null)} />
     </div>
   )

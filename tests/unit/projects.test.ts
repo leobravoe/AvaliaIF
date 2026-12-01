@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import { parseDelimited, parseProjects, projectsToCsv } from '@avaliaif/shared'
+
+// Nomes fictícios com os mesmos tipos de divergência encontrados em planilhas reais.
+const roster = [
+  { email: 'ana.s@aluno.ifsc.edu.br', name: 'Ana Paula Souza' },
+  { email: 'bruno.k@aluno.ifsc.edu.br', name: 'Bruno Kuminek' },
+  { email: 'carla.g@aluno.ifsc.edu.br', name: 'Carla Goncalves Prado' },
+  { email: 'joao.v@aluno.ifsc.edu.br', name: 'João Vitor Ramos' },
+  { email: 'joao.m@aluno.ifsc.edu.br', name: 'João Marcelo Thaines Lima' },
+  { email: 'maria.s@aluno.ifsc.edu.br', name: 'Maria Eduarda dos Santos Schäfer' },
+  { email: 'lia.m@aluno.ifsc.edu.br', name: 'Lia Mafra Reis' },
+  { email: 'pedro.k@aluno.ifsc.edu.br', name: 'Pedro Knebel Canabarro' },
+  { email: 'sem.grupo@aluno.ifsc.edu.br', name: 'Sem Grupo' },
+]
+
+describe('importação de projetos', () => {
+  it('lê colunas coladas de planilha com nomes em várias linhas e erros de digitação', () => {
+    const pasted = [
+      'Grupo A - Old Kiri\t"Ana Paula Souza',
+      'Bruno Kumineck',
+      'Carla Gonçalves Prado"',
+      'Grupo B - Nextage\t"João Victor Ramos',
+      'Maria Eduarda dos Santos Schaefer ',
+      'Pedro Knebel"',
+      'Grupo C - Capas Vivas\t"Lia Mara Reis',
+      'João Marcelo Thains Lima"',
+    ].join('\n')
+    const result = parseProjects(pasted, roster)
+    expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([])
+    expect(result.projects.map((p) => [p.teamName, p.title, p.order])).toEqual([
+      ['Grupo A', 'Old Kiri', 1],
+      ['Grupo B', 'Nextage', 2],
+      ['Grupo C', 'Capas Vivas', 3],
+    ])
+    expect(result.projects.map((p) => p.members.map((m) => m.email))).toEqual([
+      ['ana.s@aluno.ifsc.edu.br', 'bruno.k@aluno.ifsc.edu.br', 'carla.g@aluno.ifsc.edu.br'],
+      ['joao.v@aluno.ifsc.edu.br', 'maria.s@aluno.ifsc.edu.br', 'pedro.k@aluno.ifsc.edu.br'],
+      ['lia.m@aluno.ifsc.edu.br', 'joao.m@aluno.ifsc.edu.br'],
+    ])
+    // Associações aproximadas aparecem como avisos para conferência.
+    expect(result.issues.filter((issue) => issue.severity === 'warning').length).toBeGreaterThanOrEqual(4)
+    expect(result.projects[0]!.members[0]!.approximate).toBe(false)
+  })
+
+  it('lê CSV com cabeçalho e e-mails, e o CSV exportado é relido igual', () => {
+    const csv = 'titulo,equipe,ordem,integrantes,repositorio\nOld Kiri,Grupo A,2,ana.s@aluno.ifsc.edu.br;BRUNO.K@aluno.ifsc.edu.br,https://github.com/x\n'
+    const result = parseProjects(csv, roster)
+    expect(result.issues).toEqual([])
+    expect(result.projects[0]).toMatchObject({ id: 'old-kiri', title: 'Old Kiri', teamName: 'Grupo A', order: 2, repositoryUrl: 'https://github.com/x' })
+    const again = parseProjects(projectsToCsv([{ title: 'Old Kiri', teamName: 'Grupo A', order: 2, memberEmails: ['ana.s@aluno.ifsc.edu.br', 'bruno.k@aluno.ifsc.edu.br'] }]), roster)
+    expect(again.projects[0]!.members.map((m) => m.email)).toEqual(['ana.s@aluno.ifsc.edu.br', 'bruno.k@aluno.ifsc.edu.br'])
+  })
+
+  it('recusa aluno inexistente, nome ambíguo e link inválido; avisa integrante repetido', () => {
+    const csv = [
+      'titulo,integrantes,video',
+      'P1,fora@aluno.ifsc.edu.br,',
+      'P2,João,http://inseguro',
+      'P3,Ana Paula Souza,',
+      'P4,Ana Paula Souza,',
+    ].join('\n')
+    const result = parseProjects(csv, roster, ['p3'])
+    const messages = result.issues.map((issue) => `${issue.severity}:${issue.line}`)
+    expect(messages).toEqual(expect.arrayContaining(['error:2', 'error:3', 'warning:5']))
+    expect(result.projects.find((p) => p.title === 'P3')!.id).toBe('p3-2')
+  })
+
+  it('mantém campos com vírgulas e aspas', () => {
+    expect(parseDelimited('a,"b, ""c""",d')[0]!.cells).toEqual(['a', 'b, "c"', 'd'])
+  })
+})
