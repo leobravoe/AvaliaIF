@@ -14,6 +14,8 @@ import EvaluationsTab from './cycle/EvaluationsTab.tsx'
 import ResultsTab from './cycle/ResultsTab.tsx'
 import PublicationTab from './cycle/PublicationTab.tsx'
 import ReportsTab from './cycle/ReportsTab.tsx'
+import PreviewTab from './cycle/PreviewTab.tsx'
+import StudentViewTab from './cycle/StudentViewTab.tsx'
 import type { CycleContext } from './cycle/types.ts'
 
 const CyclePage = () => {
@@ -28,12 +30,13 @@ const CyclePage = () => {
     return { turma, cycle, projects, members }
   }, [classId, cycleId])
   const [tab, setTab] = useState('config')
+  const [viewAsEmail, setViewAsEmail] = useState<string | undefined>()
 
   if (data.loading && !data.data) return <Spinner />
   if (data.error || !data.data) return <Alert tone="danger">{data.error ?? 'Ciclo não encontrado.'}</Alert>
   const { turma, cycle } = data.data
   const phase = derivePhase(cycle.status, cycle.counters, cycle.startAt.toMillis(), cycle.endAt.toMillis(), Date.now())
-  const context: CycleContext = { classId, cycleId, ...data.data, reload: data.reload }
+  const context: CycleContext = { classId, cycleId, ...data.data, reload: data.reload, viewAs: (email) => { setViewAsEmail(email); setTab('student-view') } }
   const opened = !['draft', 'opening'].includes(cycle.status)
   const done = cycle.counters.submitted + cycle.counters.waived
   const tabs = [
@@ -46,6 +49,8 @@ const CyclePage = () => {
       { id: 'publication', label: 'Publicação' },
       { id: 'reports', label: 'Relatórios' },
     ] : []),
+    { id: 'student-view', label: 'Visão do aluno' },
+    { id: 'preview', label: 'Prévia ilustrativa' },
   ]
 
   return (
@@ -72,6 +77,8 @@ const CyclePage = () => {
         {opened && tab === 'results' && <ResultsTab context={context} />}
         {opened && tab === 'publication' && <PublicationTab context={context} />}
         {opened && tab === 'reports' && <ReportsTab context={context} />}
+        {tab === 'student-view' && <StudentViewTab key={viewAsEmail} context={context} initialEmail={viewAsEmail} />}
+        {tab === 'preview' && <PreviewTab context={context} />}
       </div>
     </>
   )

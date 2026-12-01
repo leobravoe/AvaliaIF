@@ -10,6 +10,8 @@ interface CycleContext {
   projects: Array<WithId<ProjectDoc<Timestamp>>>
   members: Array<WithId<MemberDoc<Timestamp>>>
   reload: () => Promise<void>
+  /** Abre a aba Visão do aluno com o aluno indicado. */
+  viewAs: (email: string) => void
 }
 
 export type { CycleContext }

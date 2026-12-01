@@ -121,8 +121,13 @@ const ParticipationTab = ({ context }: { context: CycleContext }) => {
       </ul>
 
       <Modal title={detail?.participant.name || detail?.participant.email || ''} open={detail !== undefined} onClose={() => setSelected(null)} footer={
-        cycle.status === 'open' && detail && detail.pending > 0 ? (
-          <Button variant="secondary" onClick={() => setWaiver({ ids: [...detail.cells.values()].filter((cell) => cell.state === 'pending' || cell.state === 'draft').map((cell) => cell.assignmentId!), reason: '' })}>Dispensar todas as pendências…</Button>
+        detail ? (
+          <>
+            <Button variant="ghost" onClick={() => context.viewAs(detail.participant.email)}>Ver como este aluno</Button>
+            {cycle.status === 'open' && detail.pending > 0 && (
+              <Button variant="secondary" onClick={() => setWaiver({ ids: [...detail.cells.values()].filter((cell) => cell.state === 'pending' || cell.state === 'draft').map((cell) => cell.assignmentId!), reason: '' })}>Dispensar todas as pendências…</Button>
+            )}
+          </>
         ) : undefined
       }>
         {detail && (
