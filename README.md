@@ -1,6 +1,6 @@
 # AvaliaIF
 
-Plataforma de avaliação de projetos acadêmicos entre pares no Instituto Federal de Santa Catarina (IFSC). Front-end e back-end são mantidos juntos em [leobravoe/AvaliaIF](https://github.com/leobravoe/AvaliaIF).
+Plataforma de avaliação de projetos acadêmicos entre pares no Instituto Federal de Santa Catarina (IFSC). Front-end e back-end são mantidos juntos em [leobravoe/avaliaif](https://github.com/leobravoe/avaliaif).
 
 ## Começar uma sessão
 
@@ -58,4 +58,4 @@ No site real, o servidor dispõe de duas abas sem efeito sobre os dados: **Visã
 
 ## Infraestrutura gratuita
 
-O front-end é publicado em https://leobravoe.github.io/AvaliaIF/ pelo workflow [pages.yml](.github/workflows/pages.yml). O Firebase (`avaliaif-516321`, plano Spark) fornece só o login Google e o Firestore padrão. As regras são publicadas com `npx firebase deploy --only firestore` após `npx firebase login`. A proposta original é histórica; para a arquitetura vigente, consulte [as decisões](docs/DECISIONS.md) e [a arquitetura](docs/ARQUITETURA.md).
+O front-end é publicado em https://leobravoe.github.io/avaliaif/ pelo workflow [pages.yml](.github/workflows/pages.yml). O Firebase (`avaliaif-516321`, plano Spark) fornece só o login Google e o Firestore padrão. As regras são publicadas com `npx firebase deploy --only firestore` após `npx firebase login`. A proposta original é histórica; para a arquitetura vigente, consulte [as decisões](docs/DECISIONS.md) e [a arquitetura](docs/ARQUITETURA.md).

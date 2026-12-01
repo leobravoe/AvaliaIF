@@ -56,3 +56,7 @@ Um ciclo em avaliação pode ser pausado para edição (estado `editing`, audito
 - a reabertura mantém intactas as atribuições que continuam valendo, com avaliações, rascunhos e dispensas, cria as novas e remove as que deixaram de existir.
 
 Consequência: avaliações de atribuições removidas (projeto excluído, aluno fora da turma) ficam guardadas, mas a apuração as ignora e informa a quantidade, em vez de apontar inconsistência. Mudanças de peso valem para todas as avaliações, porque a nota ponderada é calculada na apuração.
+
+## 01/12/2026 — Repositório em minúsculas
+
+O repositório passou a se chamar `leobravoe/avaliaif`, para o site ficar em https://leobravoe.github.io/avaliaif/ (o GitHub Pages usa o nome exato do repositório no caminho). O GitHub redireciona os endereços antigos do repositório, mas não o do site: `/AvaliaIF/` deixou de funcionar. O build usa `base` `/avaliaif/`, e o workflow do Pages segue o nome do repositório. As referências ao repositório em AGENTS.md e no README foram atualizadas.

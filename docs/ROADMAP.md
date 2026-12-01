@@ -54,7 +54,7 @@
 | --- | --- |
 | App Web registrado, login Google ativo, domínio `leobravoe.github.io` autorizado | Feito em 30/11/2026 |
 | Firestore padrão em `southamerica-east1`, edição Standard, modo fechado | Feito em 30/11/2026 |
-| Variáveis `VITE_FIREBASE_*` no repositório; repositório público; Pages com origem GitHub Actions | Feito; site em https://leobravoe.github.io/AvaliaIF/ |
+| Variáveis `VITE_FIREBASE_*` no repositório; repositório público; Pages com origem GitHub Actions | Feito; site em https://leobravoe.github.io/avaliaif/ |
 | Regras e índices publicados (`npx firebase deploy --only firestore`) | Pendente: requer o login do Firebase do responsável |
 | Homologação com contas institucionais reais de servidor e aluno | Pendente |
 

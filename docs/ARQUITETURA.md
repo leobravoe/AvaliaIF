@@ -83,4 +83,4 @@ Cota diária do Spark: 50 mil leituras e 20 mil escritas. Um ciclo completo de 3
 
 ## Hospedagem
 
-O build do Vite usa `base: /AvaliaIF/` e `HashRouter`, porque o GitHub Pages não reescreve rotas. O workflow [pages.yml](../.github/workflows/pages.yml) publica `frontend/dist` a cada push em `main`. A configuração Web do Firebase vem das variáveis do repositório `VITE_FIREBASE_*`. São valores públicos: a proteção está nas regras. O domínio `leobravoe.github.io` precisa constar nos domínios autorizados do Authentication.
+O build do Vite usa `base: /avaliaif/` e `HashRouter`, porque o GitHub Pages não reescreve rotas. O workflow [pages.yml](../.github/workflows/pages.yml) publica `frontend/dist` a cada push em `main`. A configuração Web do Firebase vem das variáveis do repositório `VITE_FIREBASE_*`. São valores públicos: a proteção está nas regras. O domínio `leobravoe.github.io` precisa constar nos domínios autorizados do Authentication.
