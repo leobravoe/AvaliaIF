@@ -75,7 +75,7 @@ it('popula os emuladores', async () => {
   for (const [index, title] of titles.entries()) {
     const members = students.slice(index * 6, index * 6 + 6)
     await saveProject(staffDb, classId, cycleId, `p${index + 1}`, {
-      title, description: `Projeto fictício: ${title.toLowerCase()}.`, teamName: `Equipe 0${index + 1}`,
+      title, description: `Projeto fictício: ${title.toLowerCase()}.`, teamName: `Equipe 0${index + 1}`, category: index % 2 ? 'Jogos' : 'Sistemas',
       memberEmails: members.map((s) => s.email), memberNames: members.map((s) => s.name),
       imageUrl: '', repositoryUrl: 'https://github.com/', applicationUrl: '', videoUrl: '', instructions: '', order: index + 1,
     })

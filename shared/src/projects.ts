@@ -1,4 +1,4 @@
-import { MAX_PROJECT_MEMBERS } from './constants.ts'
+import { MAX_CATEGORY_LENGTH, MAX_PROJECT_MEMBERS, projectCategory } from './constants.ts'
 import { slugify } from './cycle.ts'
 import { normalizeEmail } from './emails.ts'
 
@@ -21,6 +21,8 @@ interface ImportedProject {
   id: string
   title: string
   teamName: string
+  /** Categoria informada na planilha; vazia vira "Projetos". */
+  category: string
   order: number
   description: string
   repositoryUrl: string
@@ -142,9 +144,10 @@ const matchByName = (typed: string, roster: RosterPerson[]): { person: RosterPer
 
 const HEADERS: Record<string, string[]> = {
   title: ['titulo', 'projeto', 'nome do projeto', 'title'],
-  teamName: ['equipe', 'grupo', 'time', 'team'],
+  teamName: ['equipe', 'grupo', 'time', 'team', 'equipes', 'grupos'],
+  category: ['categoria', 'categorias', 'category', 'tipo', 'area', 'modalidade'],
   order: ['ordem', 'order'],
-  members: ['integrantes', 'membros', 'alunos', 'members'],
+  members: ['integrantes', 'membros', 'alunos', 'members', 'nome', 'nomes', 'participantes', 'componentes'],
   description: ['descricao', 'description'],
   repositoryUrl: ['repositorio', 'link do repositorio', 'github'],
   applicationUrl: ['aplicacao', 'link da aplicacao', 'app'],
@@ -162,7 +165,30 @@ const PASTE_HEADER_WORDS = new Set([
   'grupo', 'grupos', 'equipe', 'equipes', 'time', 'times', 'projeto', 'projetos', 'trabalho', 'trabalhos',
   'nome do trabalho', 'nome dos trabalhos', 'nome do projeto', 'nome dos projetos', 'grupos e nome dos trabalhos',
   'titulo', 'tema', 'integrantes', 'membros', 'alunos', 'nome', 'nomes', 'participantes', 'componentes',
+  'categoria', 'categorias',
 ])
+
+const RESERVED_GROUP = /^(grupo|equipe|time)\s+\S+$/i
+
+/**
+ * Linhas de planilha com cabeçalho reconhecido: as linhas cuja célula do grupo está vazia (célula
+ * mesclada copiada) completam os integrantes do grupo anterior, e linhas reservadas ("Grupo I" sem
+ * título nem nomes) são descartadas.
+ */
+const headerRows = (rows: Array<{ line: number; cells: string[] }>, groupColumn: number, membersColumn: number): Array<{ line: number; cells: string[] }> => {
+  const result: Array<{ line: number; cells: string[] }> = []
+  for (const row of rows) {
+    const group = row.cells[groupColumn]?.trim() ?? ''
+    const names = membersColumn >= 0 ? row.cells[membersColumn]?.trim() ?? '' : ''
+    const previous = result[result.length - 1]
+    if (!group && previous && membersColumn >= 0) {
+      if (names) previous.cells[membersColumn] = [previous.cells[membersColumn], names].filter(Boolean).join('\n')
+      continue
+    }
+    result.push({ line: row.line, cells: [...row.cells] })
+  }
+  return result.filter((row) => (membersColumn >= 0 && row.cells[membersColumn]?.trim()) || !RESERVED_GROUP.test(row.cells[groupColumn]?.trim() ?? ''))
+}
 
 /**
  * Normaliza linhas coladas de planilha sem cabeçalho reconhecido para [grupo/título, integrantes]:
@@ -184,7 +210,7 @@ const pastedRows = (rows: Array<{ line: number; cells: string[] }>): Array<{ lin
     result.push({ line: row.line, cells: [first, names] })
   }
   // "Grupo I" sem título nem nomes é uma linha reservada da planilha, não um projeto.
-  return result.filter((row) => row.cells[1] || !/^(grupo|equipe|time)\s+\S+$/i.test(row.cells[0]!.trim()))
+  return result.filter((row) => row.cells[1] || !RESERVED_GROUP.test(row.cells[0]!.trim()))
 }
 
 const uniqueId = (title: string, used: Set<string>): string => {
@@ -208,19 +234,24 @@ const parseProjects = (text: string, roster: RosterPerson[], existingIds: Iterab
 
   const header = rows[0]!.cells.map(simplify)
   const column = (key: string) => header.findIndex((cell) => HEADERS[key]!.includes(cell))
-  const hasHeader = column('title') >= 0
-  const columns = hasHeader
+  // Cabeçalho reconhecido: coluna de título, ou de grupo com a de integrantes ("Grupo | Nome | Categoria").
+  const hasHeader = column('title') >= 0 || (column('teamName') >= 0 && column('members') >= 0)
+  const columns: Record<string, number> = hasHeader
     ? Object.fromEntries(Object.keys(HEADERS).map((key) => [key, column(key)]))
-    : { title: 0, members: 1, teamName: -1, order: -1, description: -1, repositoryUrl: -1, applicationUrl: -1, videoUrl: -1 }
+    : { title: 0, members: 1, teamName: -1, category: -1, order: -1, description: -1, repositoryUrl: -1, applicationUrl: -1, videoUrl: -1 }
+  const dataRows = hasHeader
+    ? headerRows(rows.slice(1), columns.title! >= 0 ? columns.title! : columns.teamName!, columns.members!)
+    : pastedRows(rows)
   const byEmail = new Map(roster.map((person) => [normalizeEmail(person.email), person]))
   const usedIds = new Set(existingIds)
   const memberOf = new Map<string, string>()
 
-  for (const [index, row] of (hasHeader ? rows.slice(1) : pastedRows(rows)).entries()) {
+  for (const [index, row] of dataRows.entries()) {
     const get = (key: string) => (columns[key]! >= 0 ? row.cells[columns[key]!] ?? '' : '')
     let title = get('title')
     let teamName = get('teamName')
-    if (!teamName) ({ teamName, title } = splitGroupTitle(title))
+    if (!title) ({ teamName, title } = splitGroupTitle(teamName))
+    else if (!teamName) ({ teamName, title } = splitGroupTitle(title))
     if (!title) {
       issues.push({ line: row.line, severity: 'error', message: 'Linha sem título de projeto.' })
       continue
@@ -266,6 +297,7 @@ const parseProjects = (text: string, roster: RosterPerson[], existingIds: Iterab
       id: uniqueId(title, usedIds),
       title,
       teamName,
+      category: get('category').trim().slice(0, MAX_CATEGORY_LENGTH),
       order: Number.isFinite(order) ? order : index + 1,
       description: get('description'),
       repositoryUrl: get('repositoryUrl'),
@@ -334,10 +366,10 @@ const planProjectSync = (existing: ExistingProject[], imported: Array<{ id: stri
 }
 
 /** CSV de projetos no formato aceito pela importação, com integrantes por e-mail. */
-const projectsToCsv = (projects: Array<{ title: string; teamName: string; order: number; memberEmails: string[] }>): string => {
+const projectsToCsv = (projects: Array<{ title: string; teamName: string; category?: string; order: number; memberEmails: string[] }>): string => {
   const quote = (value: string) => (/[",\n;]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
-  const lines = projects.map((project) => [quote(project.title), quote(project.teamName), String(project.order), quote(project.memberEmails.join(';'))].join(','))
-  return ['titulo,equipe,ordem,integrantes', ...lines].join('\r\n') + '\r\n'
+  const lines = projects.map((project) => [quote(project.title), quote(project.teamName), quote(projectCategory(project)), String(project.order), quote(project.memberEmails.join(';'))].join(','))
+  return ['titulo,equipe,categoria,ordem,integrantes', ...lines].join('\r\n') + '\r\n'
 }
 
 export { parseDelimited, parseProjects, matchByName, projectsToCsv, splitGroupTitle, planProjectSync }

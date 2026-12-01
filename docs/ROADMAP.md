@@ -94,6 +94,14 @@ Ajuste: os nomes colados precisam ser iguais ao cadastro, desconsiderando só ac
 
 Próxima pendência: importar os projetos no ciclo real com a planilha corrigida.
 
+## Categorias de projetos (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Campo Categoria no projeto (cadastro, cartões, avaliação, páginas do aluno e do público, relatórios e CSV); coluna "Categoria" na colagem "Grupo \| Nome \| Categoria"; projetos antigos em "Projetos"; filtro por categoria e posição dentro da categoria nos resultados do servidor, na prévia e para os alunos; figura e vídeo da importação atualizados | Unitários (colagem com categoria e grupo mesclado, CSV relido, posição por categoria e "Projetos" como padrão), regras nos emuladores (categoria guardada, recusa acima de 60 caracteres, painel com categoria e posição 1..n em cada categoria; 47 testes). Com a planilha real, fora do repositório: 8 projetos, 4 Jogos e 4 Sistemas, 31 alunos, sem erros. No navegador: filtro "Jogos/Sistemas" no servidor e no painel do aluno, média da categoria em "Meu projeto" |
+
+Próxima pendência: no ciclo real, pausar para edição (se estiver aberto), reimportar a planilha com a coluna Categoria e reabrir.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

@@ -1,7 +1,8 @@
 import { useState } from 'react'
-import { type AudienceResult, type Criterion, type EvaluationAudience, type OverviewAudience, type PublishedOverview, type PublishedProjectResult, formatScore, pickAudience, pickOverview } from '@avaliaif/shared'
+import { type AudienceResult, type Criterion, type EvaluationAudience, type OverviewAudience, type PublishedOverview, type PublishedProjectResult, formatScore, pickAudience, pickOverview, projectCategory } from '@avaliaif/shared'
 import { CriteriaRadar, DistributionChart, ScoreBars } from '../charts/index.tsx'
-import { Alert, Button, Card, Field, Select, Stat } from '../ui/index.tsx'
+import { Alert, Badge, Button, Card, Field, Select, Stat } from '../ui/index.tsx'
+import { type CategoryChoice, CategoryFilter, categoriesOf, inCategory } from './CategoryFilter.tsx'
 
 type AudienceFilter = EvaluationAudience | 'all'
 
@@ -12,7 +13,7 @@ const AUDIENCE_LABELS: Record<AudienceFilter, string> = {
 }
 
 interface ResultViewProps {
-  result: PublishedProjectResult<unknown> | (AudienceResult & { projectTitle: string; teamName: string; academic?: PublishedProjectResult<unknown>['academic'] })
+  result: PublishedProjectResult<unknown> | (AudienceResult & { projectId?: string; projectTitle: string; teamName: string; category?: string; academic?: PublishedProjectResult<unknown>['academic'] })
   overview: OverviewAudience | null
   criteria: Criterion[]
   scale: number
@@ -29,12 +30,19 @@ const ResultView = ({ result, overview, criteria, scale, onDownloadPdf, download
     .sort((a, b) => b.value - a.value)
   const strengths = sorted.slice(0, 2)
   const weakest = sorted.length > 2 ? sorted[sorted.length - 1] : undefined
+  // Posição e média da categoria, quando a publicação lista os projetos (modos compartilhado e aberto).
+  const category = projectCategory(result)
+  const sameCategory = (overview?.projects ?? []).filter((item) => projectCategory(item) === category)
+  const multipleCategories = new Set((overview?.projects ?? []).map(projectCategory)).size > 1
+  const mine = sameCategory.find((item) => item.projectId === result.projectId)
+  const categoryAverages = sameCategory.map((item) => item.average).filter((value): value is number => typeof value === 'number')
+  const categoryAverage = multipleCategories && categoryAverages.length ? categoryAverages.reduce((sum, value) => sum + value, 0) / categoryAverages.length : null
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-xl font-bold">{result.projectTitle}</h2>
-          <p className="text-sm text-slate-600">{result.teamName}</p>
+          <p className="flex flex-wrap items-center gap-2 text-sm text-slate-600">{result.teamName}<Badge tone="info">{category}</Badge></p>
         </div>
         {onDownloadPdf && <Button variant="secondary" busy={downloading} onClick={onDownloadPdf}>Baixar relatório (PDF)</Button>}
       </div>
@@ -42,6 +50,7 @@ const ResultView = ({ result, overview, criteria, scale, onDownloadPdf, download
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           <Stat label="Nota da avaliação entre pares" value={formatScore(stats.average)} hint={`${stats.validEvaluations} avaliações válidas`} tone="success" />
           {overview && <Stat label="Média da turma" value={formatScore(overview.classAverage)} />}
+          {categoryAverage !== null && <Stat label={`Média da categoria ${category}`} value={formatScore(categoryAverage)} hint={mine?.categoryRank ? `Seu projeto: ${mine.categoryRank}º de ${sameCategory.length}` : `${sameCategory.length} projetos`} />}
           {overview?.classAverage != null && <Stat label="Seu desempenho" value={`${stats.average - overview.classAverage >= 0 ? '+' : ''}${formatScore(stats.average - overview.classAverage)}`} hint="Em relação à média" />}
           {result.academic?.finalScore != null && <Stat label="Nota acadêmica" value={formatScore(result.academic.finalScore)} hint={`Pares ${Math.round(result.academic.peerWeight * 100)}% · servidor ${Math.round((1 - result.academic.peerWeight) * 100)}%`} />}
         </div>
@@ -87,21 +96,28 @@ const ResultView = ({ result, overview, criteria, scale, onDownloadPdf, download
 
 /** Tabela das notas dos projetos, presente só no modo compartilhado. */
 const OverviewTable = ({ overview }: { overview: OverviewAudience }) => {
+  const [category, setCategory] = useState<CategoryChoice>(null)
   if (overview.projects.length === 0) return null
-  const ranked = overview.projects.some((project) => project.rank)
+  const categories = categoriesOf(overview.projects)
+  const shown = inCategory(overview.projects, category)
+  const ranked = shown.some((project) => project.rank)
+  const positionOf = (item: OverviewAudience['projects'][number]) => (category === null ? item.rank : item.categoryRank ?? null)
   return (
     <Card className="mt-6" title="Projetos da turma">
-      <table className="w-full text-sm">
-        <thead><tr className="text-left text-slate-600">{ranked && <th className="py-1">Posição</th>}<th>Projeto</th><th>Equipe</th><th className="text-right">Média</th></tr></thead>
-        <tbody>
-          {[...overview.projects].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99)).map((item) => (
-            <tr key={item.projectId} className="border-t border-slate-100">
-              {ranked && <td className="py-1">{item.rank ? `${item.rank}º` : '—'}</td>}
-              <td className="py-1">{item.title}</td><td>{item.teamName}</td><td className="text-right tabular-nums">{formatScore(item.average)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <CategoryFilter className="mb-3" categories={categories} value={category} onChange={setCategory} />
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead><tr className="text-left text-slate-600">{ranked && <th className="py-1">{category === null ? 'Posição' : 'Posição na categoria'}</th>}<th>Projeto</th><th>Equipe</th>{categories.length > 1 && <th>Categoria</th>}<th className="text-right">Média</th></tr></thead>
+          <tbody>
+            {[...shown].sort((a, b) => (positionOf(a) ?? 99) - (positionOf(b) ?? 99) || (b.average ?? -1) - (a.average ?? -1)).map((item) => (
+              <tr key={item.projectId} className="border-t border-slate-100">
+                {ranked && <td className="py-1">{positionOf(item) ? `${positionOf(item)}º` : '—'}</td>}
+                <td className="py-1">{item.title}</td><td>{item.teamName}</td>{categories.length > 1 && <td>{projectCategory(item)}</td>}<td className="text-right tabular-nums">{formatScore(item.average)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </Card>
   )
 }

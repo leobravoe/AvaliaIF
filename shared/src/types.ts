@@ -131,6 +131,8 @@ interface ProjectDoc<T = TimestampLike> {
   title: string
   description: string
   teamName: string
+  /** Ausente nos projetos antigos; vale "Projetos" (ver projectCategory). */
+  category?: string
   memberEmails: string[]
   memberNames: string[]
   imageUrl: string
@@ -226,6 +228,7 @@ interface ProjectReview {
   projectId: string
   title: string
   teamName: string
+  category?: string
   memberEmails: string[]
   statistics: Statistics | null
   criterionAverages: Record<string, number | null>
@@ -296,6 +299,7 @@ interface PublishedProjectResult<T = TimestampLike> extends AudienceResult {
   projectId: string
   projectTitle: string
   teamName: string
+  category?: string
   audienceEmails: string[]
   version: number
   /** Recortes por público; presente quando o ciclo aceita votos do público geral. */
@@ -309,7 +313,7 @@ interface OverviewAudience {
   classCriterionAverages: Record<string, number | null>
   projectsEvaluated: number
   /** Presente somente no modo compartilhado. */
-  projects: Array<{ projectId: string; title: string; teamName: string; average: number | null; rank: number | null }>
+  projects: Array<{ projectId: string; title: string; teamName: string; category?: string; average: number | null; rank: number | null; categoryRank?: number | null }>
 }
 
 interface PublishedOverview<T = TimestampLike> extends OverviewAudience {
@@ -327,8 +331,11 @@ interface PublishedBoardEntry<T = TimestampLike> extends AudienceResult {
   projectId: string
   projectTitle: string
   teamName: string
+  category?: string
   version: number
   rank: number | null
+  /** Posição entre os projetos da mesma categoria. */
+  categoryRank?: number | null
   byAudience?: Partial<Record<EvaluationAudience, AudienceResult>> | null
   createdAt: T
 }
@@ -338,6 +345,7 @@ interface PublicProjectDoc<T = TimestampLike> {
   title: string
   description: string
   teamName: string
+  category?: string
   imageUrl: string
   repositoryUrl: string
   applicationUrl: string

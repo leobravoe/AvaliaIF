@@ -1,4 +1,4 @@
-import { type Criterion, type OverviewAudience, type PublishedProjectResult, formatScore } from '@avaliaif/shared'
+import { type Criterion, type OverviewAudience, type PublishedProjectResult, formatScore, projectCategory } from '@avaliaif/shared'
 import type { PdfSection } from './exporters.ts'
 
 /** Seções do relatório da equipe, montadas apenas com os campos publicados. */
@@ -10,7 +10,7 @@ const projectReportSections = <T>(
   memberNames: string[],
 ): PdfSection[] => {
   const sections: PdfSection[] = [
-    { title: 'Identificação', paragraphs: [`Equipe: ${result.teamName || '—'}`, ...(memberNames.length ? [`Integrantes: ${memberNames.join(', ')}`] : [])] },
+    { title: 'Identificação', paragraphs: [`Equipe: ${result.teamName || '—'}`, `Categoria: ${projectCategory(result)}`, ...(memberNames.length ? [`Integrantes: ${memberNames.join(', ')}`] : [])] },
     {
       title: 'Nota da avaliação entre pares',
       paragraphs: result.statistics

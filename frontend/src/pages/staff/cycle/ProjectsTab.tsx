@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, ExternalLink, Pencil, Plus, QrCode, Trash2, Upload } from 'lucide-react'
-import { parseProjects, planProjectSync, projectsToCsv } from '@avaliaif/shared'
+import { DEFAULT_PROJECT_CATEGORY, MAX_CATEGORY_LENGTH, parseProjects, planProjectSync, projectCategory, projectsToCsv } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useAction } from '../../../hooks/useAsync.ts'
 import { type ProjectInput, deleteProject, importProjects, saveProject } from '../../../services/operations.ts'
@@ -12,6 +12,7 @@ const emptyProject = (order: number): ProjectInput => ({
   title: '',
   description: '',
   teamName: '',
+  category: DEFAULT_PROJECT_CATEGORY,
   memberEmails: [],
   memberNames: [],
   imageUrl: '',
@@ -63,7 +64,7 @@ const QrModal = ({ url, title, onClose }: { url: string | null; title: string; o
   )
 }
 
-const IMPORT_EXAMPLE = ['titulo,equipe,ordem,integrantes', 'Sistema de tarefas,Grupo A,1,ana@aluno.ifsc.edu.br;bruno@aluno.ifsc.edu.br', 'Portal de notícias,Grupo B,2,"Carla Souza', 'Daniel Lima"'].join('\n')
+const IMPORT_EXAMPLE = ['Grupo\tNome\tCategoria', 'Grupo A - Sistema de tarefas\t"Ana Souza', 'Bruno Lima"\tSistemas', 'Grupo B - Corrida espacial\t"Carla Souza', 'Daniel Lima"\tJogos'].join('\n')
 
 const downloadText = (content: string, fileName: string) => {
   const url = URL.createObjectURL(new Blob(['\uFEFF' + content], { type: 'text/csv;charset=utf-8' }))
@@ -75,8 +76,8 @@ const downloadText = (content: string, fileName: string) => {
 }
 
 const SHEET_EXAMPLE = [
-  { group: 'Grupo A - Old Kiri', names: ['Ana Souza', 'Bruno Lima', 'Carla Prado'] },
-  { group: 'Grupo B - Nextage', names: ['Daniel Rocha', 'Elisa Martins', 'Felipe Costa'] },
+  { group: 'Grupo A - Old Kiri', names: ['Ana Souza', 'Bruno Lima', 'Carla Prado'], category: 'Jogos' },
+  { group: 'Grupo B - Nextage', names: ['Daniel Rocha', 'Elisa Martins', 'Felipe Costa'], category: 'Sistemas' },
 ]
 
 /** Como a planilha deve estar organizada, no estilo de um editor de planilhas, com nomes fictícios. */
@@ -89,30 +90,34 @@ const SheetExample = () => {
       <div className="overflow-x-auto rounded-md border border-slate-300 bg-white">
         <table className="w-full min-w-[22rem] border-collapse text-xs text-slate-800" aria-describedby="planilha-exemplo-legenda">
           <thead>
-            <tr><th className={cx(head, 'w-8')} aria-hidden /><th className={head}>A</th><th className={head}>B</th></tr>
+            <tr><th className={cx(head, 'w-8')} aria-hidden /><th className={head}>A</th><th className={head}>B</th><th className={head}>C</th></tr>
           </thead>
           <tbody>
             <tr>
               <th scope="row" className={head}>1</th>
-              <td colSpan={2} className={cx(cell, selected, 'text-center font-semibold')}>Grupos</td>
+              <td className={cx(cell, selected, 'text-center font-semibold')}>Grupo</td>
+              <td className={cx(cell, selected, 'text-center font-semibold')}>Nome</td>
+              <td className={cx(cell, selected, 'text-center font-semibold')}>Categoria</td>
             </tr>
             {SHEET_EXAMPLE.map((row, index) => (
               <tr key={row.group}>
                 <th scope="row" className={head}>{index + 2}</th>
                 <td className={cx(cell, selected)}>{row.group}</td>
                 <td className={cx(cell, selected)}>{row.names.map((name) => <span key={name} className="block">{name}</span>)}</td>
+                <td className={cx(cell, selected)}>{row.category}</td>
               </tr>
             ))}
             <tr>
               <th scope="row" className={head}>4</th>
               <td className={cell}>Grupo C - …</td>
               <td className={cell}>…</td>
+              <td className={cell}>…</td>
             </tr>
           </tbody>
         </table>
       </div>
       <figcaption id="planilha-exemplo-legenda" className="mt-1 text-xs text-slate-600">
-        Exemplo com nomes fictícios. <strong>Coluna A</strong>: "Grupo A - Título do trabalho". <strong>Coluna B</strong>: os integrantes, um por linha na mesma célula. Para quebrar a linha dentro da célula, use <kbd className="rounded border border-slate-300 bg-white px-1">Alt</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1">Enter</kbd> no Google Planilhas e no Excel, ou <kbd className="rounded border border-slate-300 bg-white px-1">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1">Enter</kbd> no LibreOffice. Em azul, a área a selecionar: de "Grupos" até o último nome.
+        Exemplo com nomes fictícios. <strong>Coluna A</strong>: "Grupo A - Título do trabalho". <strong>Coluna B</strong>: os integrantes, um por linha na mesma célula. <strong>Coluna C</strong> (opcional): a categoria, como Jogos ou Sistemas; sem ela, o projeto fica em "Projetos". A linha de títulos (Grupo, Nome, Categoria) indica qual coluna é qual. Para quebrar a linha dentro da célula, use <kbd className="rounded border border-slate-300 bg-white px-1">Alt</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1">Enter</kbd> no Google Planilhas e no Excel, ou <kbd className="rounded border border-slate-300 bg-white px-1">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1">Enter</kbd> no LibreOffice. Em azul, a área a selecionar: dos títulos até a última categoria.
       </figcaption>
     </figure>
   )
@@ -147,8 +152,8 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
         <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
           <p className="font-semibold">Copiar da planilha (Google Planilhas, Excel ou LibreOffice)</p>
           <ol className="mt-1 list-decimal space-y-1 pl-5">
-            <li>Abra a aba com os grupos. Use uma coluna com <em>Grupo A - Título do trabalho</em> e, ao lado, os nomes dos integrantes, organizados assim:<SheetExample /></li>
-            <li>Selecione com o mouse do primeiro grupo até o último nome. Pode incluir a linha de títulos, como "Grupos".</li>
+            <li>Abra a aba com os grupos. Use uma coluna com <em>Grupo A - Título do trabalho</em>; ao lado, os nomes dos integrantes e, se quiser, a categoria. Organize assim:<SheetExample /></li>
+            <li>Selecione com o mouse da linha de títulos até o último grupo. Os títulos "Grupo", "Nome" e "Categoria" indicam o conteúdo de cada coluna.</li>
             <li>Copie com <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">C</kbd> e cole no campo abaixo com <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">V</kbd>.</li>
             <li>Confira a prévia: cada grupo vira um projeto, e os nomes são ligados aos alunos da turma. Os nomes devem ser iguais ao cadastro; só acentos e maiúsculas são desconsiderados. Um nome diferente aparece como erro, com o nome cadastrado, para você corrigir na planilha.</li>
           </ol>
@@ -159,7 +164,7 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
           </details>
         </div>
         <p className="text-slate-600">
-          Também aceita CSV com cabeçalho <code>titulo, equipe, ordem, integrantes</code> e, opcionalmente, <code>descricao, repositorio, aplicacao, video</code>, com integrantes por nome ou e-mail.
+          Também aceita CSV com cabeçalho <code>titulo, equipe, categoria, ordem, integrantes</code> e, opcionalmente, <code>descricao, repositorio, aplicacao, video</code>, com integrantes por nome ou e-mail.
           Reimportar a lista corrigida atualiza os projetos de mesmo título (ou da mesma equipe) e, se marcado, exclui os que não estão mais nela.
         </p>
         <Field label="Cole aqui os grupos">{(id) => <Textarea id={id} rows={7} value={text} placeholder={IMPORT_EXAMPLE} onChange={(e) => setText(e.target.value)} />}</Field>
@@ -176,12 +181,13 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
         {result && result.projects.length > 0 && (
           <div className="overflow-x-auto">
             <table className="w-full text-left">
-              <thead><tr className="text-slate-600"><th className="py-1 pr-2">Projeto</th><th className="pr-2">Equipe</th><th className="pr-2">Integrantes</th><th>Ação</th></tr></thead>
+              <thead><tr className="text-slate-600"><th className="py-1 pr-2">Projeto</th><th className="pr-2">Equipe</th><th className="pr-2">Categoria</th><th className="pr-2">Integrantes</th><th>Ação</th></tr></thead>
               <tbody>
                 {result.projects.map((project, index) => (
                   <tr key={project.id} className="border-t border-slate-100 align-top">
                     <td className="py-1 pr-2 font-medium">{project.order}. {project.title}</td>
                     <td className="pr-2">{project.teamName || '—'}</td>
+                    <td className="pr-2">{project.category || <span className="text-slate-500">{plan?.targets[index]?.existing ? 'mantém a atual' : DEFAULT_PROJECT_CATEGORY}</span>}</td>
                     <td className="pr-2">{project.members.map((member) => <span key={member.email} className="block">{member.name}</span>)}</td>
                     <td><Badge tone={plan?.targets[index]?.existing ? 'pending' : 'success'}>{plan?.targets[index]?.existing ? 'Atualizar' : 'Novo'}</Badge></td>
                   </tr>
@@ -270,7 +276,7 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
                   )}
                 </>
               }>
-                {project.teamName && <p className="text-sm font-medium text-slate-700">{project.teamName}</p>}
+                <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-slate-700">{project.teamName}<Badge tone="info">{projectCategory(project)}</Badge></p>
                 {project.description && <p className="mt-1 line-clamp-3 text-sm text-slate-600">{project.description}</p>}
                 <p className="mt-2 text-xs text-slate-500">Integrantes ({project.memberEmails.length}): {project.memberNames.join(', ') || 'nenhum'}</p>
                 <div className="mt-2 flex flex-wrap gap-3 text-sm">
@@ -295,6 +301,12 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
           <div className="space-y-3">
             {action.error && <Alert tone="danger">{action.error}</Alert>}
             <Field label="Título *">{(id) => <Input id={id} value={editing.form.title} maxLength={200} onChange={(e) => setEditing({ ...editing, form: { ...editing.form, title: e.target.value } })} />}</Field>
+            <Field label="Categoria" hint={'Agrupa e compara os projetos nos resultados, como "Jogos" ou "Sistemas".'}>{(id) => (
+              <>
+                <Input id={id} list="categorias-ciclo" value={editing.form.category ?? ''} maxLength={MAX_CATEGORY_LENGTH} placeholder={DEFAULT_PROJECT_CATEGORY} onChange={(e) => setEditing({ ...editing, form: { ...editing.form, category: e.target.value } })} />
+                <datalist id="categorias-ciclo">{[...new Set([DEFAULT_PROJECT_CATEGORY, ...projects.map(projectCategory)])].map((category) => <option key={category} value={category} />)}</datalist>
+              </>
+            )}</Field>
             <div className="grid grid-cols-[2fr_1fr] gap-3">
               <Field label="Nome da equipe">{(id) => <Input id={id} value={editing.form.teamName} maxLength={120} onChange={(e) => setEditing({ ...editing, form: { ...editing.form, teamName: e.target.value } })} />}</Field>
               <Field label="Ordem">{(id) => <Input id={id} type="number" value={editing.form.order} onChange={(e) => setEditing({ ...editing, form: { ...editing.form, order: Math.round(Number(e.target.value)) } })} />}</Field>

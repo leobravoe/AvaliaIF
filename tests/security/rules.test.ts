@@ -648,6 +648,28 @@ describe('votação do público geral', () => {
   })
 })
 
+describe('categorias de projetos', () => {
+  it('guarda a categoria, recusa categoria longa e publica a posição dentro de cada categoria', async () => {
+    const { classId, cycleId } = await seedClass(staff, { open: false, settings: { resultsVisibility: 'open', showRanking: true } })
+    const project = doc(staff.db, 'classes', classId, 'cycles', cycleId, 'projects', 'p1')
+    expect((await getDoc(project)).data()!.category).toBe('Jogos')
+    await assertFails(updateDoc(project, { category: 'x'.repeat(61), updatedAt: serverTimestamp() }))
+    await assertSucceeds(updateDoc(project, { category: 'Jogos digitais', updatedAt: serverTimestamp() }))
+    await assertSucceeds(updateDoc(project, { category: 'Jogos', updatedAt: serverTimestamp() }))
+    await openCycle(staff.db, staff, classId, cycleId)
+    for (let n = 1; n <= 30; n += 1) await submitAll(n, classId, cycleId, 4 + (n % 6))
+    await closeCycle(staff.db, staff, classId, cycleId)
+    const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+    const s = student(1)
+    const { board } = await loadPublishedResults(s.db, s, classId, cycleId, publicationId)
+    expect(new Set(board.map((entry) => entry.category))).toEqual(new Set(['Jogos', 'Sistemas']))
+    for (const category of ['Jogos', 'Sistemas']) {
+      const inCategory = board.filter((entry) => entry.category === category)
+      expect(inCategory.map((entry) => entry.categoryRank).sort()).toEqual(inCategory.map((_, i) => i + 1))
+    }
+  })
+})
+
 describe('resultados abertos à turma', () => {
   const finish = async (settings = {}) => {
     const ids = await seedClass(staff, { settings })

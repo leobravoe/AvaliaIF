@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Download } from 'lucide-react'
-import { formatScore, weightedScore } from '@avaliaif/shared'
+import { formatScore, projectCategory, weightedScore } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useAction, useAsync } from '../../../hooks/useAsync.ts'
 import { listModeration, listParticipants, listPublications, listStaffGrades, loadPublishedResults, loadReviewInput } from '../../../services/operations.ts'
@@ -40,14 +40,14 @@ const ReportsTab = ({ context }: { context: CycleContext }) => {
   const consolidated: Table = {
     name: 'Notas consolidadas',
     headers: [
-      'Projeto', 'Equipe', 'Avaliações', 'Média', 'Mediana', 'Desvio padrão', 'Mínima', 'Máxima',
+      'Projeto', 'Equipe', 'Categoria', 'Avaliações', 'Média', 'Mediana', 'Desvio padrão', 'Mínima', 'Máxima',
       ...(audiences ? ['Avaliações da turma', 'Média da turma', 'Votos do público geral', 'Média do público geral'] : []),
       ...(cycle.settings.academicComposition.enabled ? ['Nota do servidor'] : []),
     ],
     rows: review.projects.map((project) => {
       const ofAudience = (audience: 'class' | 'public') => audiences?.[audience].projects.find((item) => item.projectId === project.projectId)?.statistics
       return [
-        project.title, project.teamName, project.statistics?.validEvaluations ?? 0, round(project.statistics?.average), round(project.statistics?.median),
+        project.title, project.teamName, projectCategory(project), project.statistics?.validEvaluations ?? 0, round(project.statistics?.average), round(project.statistics?.median),
         round(project.statistics?.standardDeviation), round(project.statistics?.minimum), round(project.statistics?.maximum),
         ...(audiences ? [ofAudience('class')?.validEvaluations ?? 0, round(ofAudience('class')?.average), ofAudience('public')?.validEvaluations ?? 0, round(ofAudience('public')?.average)] : []),
         ...(cycle.settings.academicComposition.enabled ? [grades[project.projectId]?.grade ?? null] : []),
@@ -128,7 +128,7 @@ const ReportsTab = ({ context }: { context: CycleContext }) => {
       return
     }
     await exportPdf(project.title, `${cycle.title} · ${turma.name} · versão do servidor (preliminar, contém dados restritos)`, [
-      { title: 'Identificação', paragraphs: [`Equipe: ${project.teamName || '—'}`, `Integrantes: ${info?.memberNames.join(', ') || '—'}`] },
+      { title: 'Identificação', paragraphs: [`Equipe: ${project.teamName || '—'}`, `Categoria: ${projectCategory(project)}`, `Integrantes: ${info?.memberNames.join(', ') || '—'}`] },
       { title: 'Nota entre pares', paragraphs: [`Média: ${formatScore(project.statistics?.average)} · Mediana: ${formatScore(project.statistics?.median)} · Desvio: ${formatScore(project.statistics?.standardDeviation)} · Avaliações: ${project.statistics?.validEvaluations ?? 0}`] },
       { title: 'Média por critério', bars: criteria.map((item) => ({ label: item.name, value: project.criterionAverages[item.id] ?? null, max: scale })) },
       { title: 'Distribuição', table: { headers: ['Faixa', 'Avaliações'], rows: project.distribution.map((bucket) => [`${formatScore(bucket.min, 1)} a ${formatScore(bucket.max, 1)}`, bucket.count]) } },

@@ -1,4 +1,5 @@
 import { academicGrade } from './calc.ts'
+import { projectCategory } from './constants.ts'
 import type {
   AcademicComposition,
   AudienceResult,
@@ -46,6 +47,7 @@ const PUBLISHED_RESULT_FIELDS = [
   'projectId',
   'projectTitle',
   'teamName',
+  'category',
   'audienceEmails',
   'version',
   'statistics',
@@ -64,8 +66,10 @@ const PUBLISHED_BOARD_FIELDS = [
   'projectId',
   'projectTitle',
   'teamName',
+  'category',
   'version',
   'rank',
+  'categoryRank',
   'statistics',
   'criterionAverages',
   'distribution',
@@ -109,8 +113,18 @@ const rankOf = (projects: ProjectReview[]) => {
   }
 }
 
+/** Posição do projeto entre os da mesma categoria. */
+const categoryRankOf = (projects: ProjectReview[]) => {
+  const byCategory = new Map<string, ReturnType<typeof rankOf>>()
+  for (const category of new Set(projects.map(projectCategory))) {
+    byCategory.set(category, rankOf(projects.filter((project) => projectCategory(project) === category)))
+  }
+  return (project: { projectId: string; category?: string }) => byCategory.get(projectCategory(project))?.(project.projectId) ?? null
+}
+
 const overviewFor = (review: AudienceReview, input: BuildPublicationInput): OverviewAudience => {
   const rank = rankOf(review.projects)
+  const categoryRank = categoryRankOf(review.projects)
   return {
     classAverage: review.classStatistics?.average ?? null,
     classCriterionAverages: review.classCriterionAverages,
@@ -120,8 +134,10 @@ const overviewFor = (review: AudienceReview, input: BuildPublicationInput): Over
           projectId: project.projectId,
           title: project.title,
           teamName: project.teamName,
+          category: projectCategory(project),
           average: project.statistics?.average ?? null,
           rank: input.showRanking && project.statistics ? rank(project.projectId) : null,
+          categoryRank: input.showRanking && project.statistics ? categoryRank(project) : null,
         }))
       : [],
   }
@@ -143,6 +159,7 @@ const buildPublication = <T>(input: BuildPublicationInput, createdAt: T) => {
       projectId: project.projectId,
       projectTitle: project.title,
       teamName: project.teamName,
+      category: projectCategory(project),
       audienceEmails: [...project.memberEmails].sort(),
       version: input.version,
       ...main,
@@ -168,6 +185,7 @@ const buildPublication = <T>(input: BuildPublicationInput, createdAt: T) => {
       }
   // Painel da turma: resultados de todos os projetos, sem nota acadêmica nem e-mails.
   const rank = rankOf(input.projects)
+  const categoryRank = categoryRankOf(input.projects)
   const withoutComments = (result: AudienceResult): AudienceResult =>
     input.showOtherComments === false ? { ...result, strengths: [], improvements: [] } : result
   const board: Array<PublishedBoardEntry<T>> = input.visibility !== 'open'
@@ -176,8 +194,10 @@ const buildPublication = <T>(input: BuildPublicationInput, createdAt: T) => {
         projectId: result.projectId,
         projectTitle: result.projectTitle,
         teamName: result.teamName,
+        category: projectCategory(result),
         version: input.version,
         rank: input.showRanking ? rank(result.projectId) : null,
+        categoryRank: input.showRanking ? categoryRank(result) : null,
         ...withoutComments({
           statistics: result.statistics,
           criterionAverages: result.criterionAverages,

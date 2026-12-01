@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Dices } from 'lucide-react'
-import { type CycleSettings, type ReviewEvaluation, buildPreview, formatScore, pickAudience, pickOverview, planOpening, simulateEvaluations, simulatePublicVotes } from '@avaliaif/shared'
+import { type CycleSettings, type ReviewEvaluation, buildPreview, formatScore, pickAudience, pickOverview, planOpening, simulateEvaluations, simulatePublicVotes, projectCategory } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useAction, useAsync } from '../../../hooks/useAsync.ts'
 import { listAssignments, listModeration, listStaffGrades, loadReviewInput } from '../../../services/operations.ts'
@@ -77,7 +77,7 @@ const PreviewTab = ({ context }: { context: CycleContext }) => {
       criteria: cycle.criteria,
       criteriaVersion: cycle.criteriaVersion,
       settings: { ...cycle.settings, resultsVisibility: visibility },
-      projects: projects.map((project) => ({ id: project.id, title: project.title, teamName: project.teamName, memberEmails: project.memberEmails })),
+      projects: projects.map((project) => ({ id: project.id, title: project.title, teamName: project.teamName, category: projectCategory(project), memberEmails: project.memberEmails })),
       assignments: data.data.assignments,
       evaluations,
       moderation: data.data.moderation,

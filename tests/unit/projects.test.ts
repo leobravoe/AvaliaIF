@@ -72,6 +72,29 @@ describe('importação de projetos', () => {
     read(['Grupos\t', 'Grupo A - Old Kiri\t"Ana Paula Souza', 'Bruno Kuminek"', 'Grupo B - Nextage\t"João Vitor Ramos', 'Pedro Knebel Canabarro"', 'Grupo I\t', 'Grupo J\t'].join('\n'))
   })
 
+  it('lê a coluna Categoria da planilha "Grupo | Nome | Categoria", inclusive com grupo mesclado', () => {
+    const pasted = [
+      'Grupo\tNome\tCategoria',
+      'Grupo A - Old Kiri\t"Ana Paula Souza',
+      'Bruno Kuminek"\tJogos',
+      'Grupo B - Nextage\tJoão Vitor Ramos\tSistemas',
+      '\tPedro Knebel Canabarro\t',
+      'Grupo C - Sem categoria\tLia Mafra Reis\t',
+      'Grupo I\t\t',
+    ].join('\n')
+    const result = parseProjects(pasted, roster)
+    expect(result.issues).toEqual([])
+    expect(result.projects.map((p) => [p.teamName, p.title, p.category, p.members.map((m) => m.email)])).toEqual([
+      ['Grupo A', 'Old Kiri', 'Jogos', ['ana.s@aluno.ifsc.edu.br', 'bruno.k@aluno.ifsc.edu.br']],
+      ['Grupo B', 'Nextage', 'Sistemas', ['joao.v@aluno.ifsc.edu.br', 'pedro.k@aluno.ifsc.edu.br']],
+      ['Grupo C', 'Sem categoria', '', ['lia.m@aluno.ifsc.edu.br']],
+    ])
+    // O CSV exportado traz a categoria e é relido igual; sem categoria, vale "Projetos".
+    const csv = projectsToCsv(result.projects.map((p) => ({ ...p, memberEmails: p.members.map((m) => m.email) })))
+    expect(csv.split('\r\n')[0]).toBe('titulo,equipe,categoria,ordem,integrantes')
+    expect(parseProjects(csv, roster).projects.map((p) => p.category)).toEqual(['Jogos', 'Sistemas', 'Projetos'])
+  })
+
   it('avisa grupo colado sem integrantes', () => {
     const result = parseProjects(['Grupo A - Old Kiri\tAna Paula Souza', 'Grupo B - Nextage\t'].join('\n'), roster)
     expect(result.projects).toHaveLength(2)

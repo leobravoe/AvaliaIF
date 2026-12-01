@@ -48,6 +48,8 @@ import {
   type TemplateDoc,
   MAX_CLASS_EDITORS,
   STUDENT_VISIBLE_CYCLE_STATUSES,
+  DEFAULT_PROJECT_CATEGORY,
+  projectCategory,
   WRITE_BATCH_LIMIT,
   buildPublication,
   chunk,
@@ -337,12 +339,13 @@ const saveProject = async (db: Firestore, classId: string, cycleId: string, proj
   if (projectId) {
     const ref = doc(db, 'classes', classId, 'cycles', cycleId, 'projects', projectId)
     const existing = await getDoc(ref)
-    await setDoc(ref, { ...input, memberEmails, createdAt: existing.data()?.createdAt ?? serverTimestamp(), updatedAt: serverTimestamp() })
+    await setDoc(ref, { ...input, category: projectCategory(input), memberEmails, createdAt: existing.data()?.createdAt ?? serverTimestamp(), updatedAt: serverTimestamp() })
     return projectId
   }
   const id = `p-${crypto.randomUUID().slice(0, 8)}`
   await setDoc(doc(db, 'classes', classId, 'cycles', cycleId, 'projects', id), {
     ...input,
+    category: projectCategory(input),
     memberEmails,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -359,6 +362,8 @@ const deleteProject = async (db: Firestore, classId: string, cycleId: string, pr
 interface ProjectImportItem {
   title: string
   teamName: string
+  /** Vazia mantém a categoria atual do projeto, ou "Projetos" se ele não tiver uma. */
+  category?: string
   order: number
   description: string
   repositoryUrl: string
@@ -390,6 +395,7 @@ const importProjects = async (
       title: item.title.trim(),
       description: item.description || current?.description || '',
       teamName: item.teamName,
+      category: item.category?.trim() || current?.category || DEFAULT_PROJECT_CATEGORY,
       memberEmails: item.members.map((member) => normalizeEmail(member.email)),
       memberNames: item.members.map((member) => member.name || member.email),
       imageUrl: current?.imageUrl ?? '',
@@ -475,6 +481,7 @@ const syncPublicProjects = async (db: Firestore, classId: string, cycleId: strin
         title: project.title,
         description: project.description,
         teamName: project.teamName,
+        category: projectCategory(project),
         imageUrl: project.imageUrl,
         repositoryUrl: project.repositoryUrl,
         applicationUrl: project.applicationUrl,
@@ -963,7 +970,7 @@ const loadReviewInput = async (db: Firestore, classId: string, cycleId: string) 
     scale: cycle.settings.scoreScale,
     counters: cycle.counters,
     requireAllEvaluations: cycle.settings.requireAllEvaluations,
-    projects: projects.map((project) => ({ id: project.id, title: project.title, teamName: project.teamName, memberEmails: project.memberEmails })),
+    projects: projects.map((project) => ({ id: project.id, title: project.title, teamName: project.teamName, category: projectCategory(project), memberEmails: project.memberEmails })),
     assignments: assignments.map((assignment) => ({ id: assignment.id, projectId: assignment.projectId, status: assignment.status })),
     evaluations: [
       ...evaluations.map((evaluation) => ({

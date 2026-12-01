@@ -1,5 +1,6 @@
 import { Link, Navigate, useParams } from 'react-router-dom'
 import { CheckCircle2, CircleDashed } from 'lucide-react'
+import { projectCategory } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useActor } from '../../contexts/AuthContext.tsx'
 import { useAsync } from '../../hooks/useAsync.ts'
@@ -47,7 +48,7 @@ const PublicCyclePage = () => {
             <li key={project.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
               <div className="min-w-0">
                 <p className="font-semibold">{project.title}</p>
-                <p className="text-sm text-slate-600">{project.teamName}</p>
+                <p className="text-sm text-slate-600">{project.teamName}{' · '}{projectCategory(project)}</p>
               </div>
               <div className="flex items-center gap-3">
                 <Badge tone={done ? 'success' : 'neutral'}>{done ? <CheckCircle2 className="size-3.5" aria-hidden /> : <CircleDashed className="size-3.5" aria-hidden />}{done ? 'Avaliado' : 'Não avaliado'}</Badge>

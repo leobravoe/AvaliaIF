@@ -101,7 +101,7 @@ interface PreviewInput {
   criteria: Criterion[]
   criteriaVersion: number
   settings: CycleSettings
-  projects: Array<{ id: string; title: string; teamName: string; memberEmails: string[] }>
+  projects: Array<{ id: string; title: string; teamName: string; category?: string; memberEmails: string[] }>
   assignments: Array<{ id: string; projectId: string; status: 'pending' | 'waived' }>
   evaluations: ReviewEvaluation[]
   moderation?: Record<string, ModerationEntry>

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { CheckCircle2, CircleDashed, Eye, MinusCircle, PencilLine } from 'lucide-react'
-import { formatScore, planOpening, weightedScore, withDefaultDescriptions } from '@avaliaif/shared'
+import { formatScore, planOpening, weightedScore, withDefaultDescriptions, projectCategory } from '@avaliaif/shared'
 import { ScoreInput } from '../../../components/score/ScoreInput.tsx'
 import { db } from '../../../config/firebase.ts'
 import { useAsync } from '../../../hooks/useAsync.ts'
@@ -98,7 +98,7 @@ const StudentViewTab = ({ context, initialEmail }: { context: CycleContext; init
               <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
                 <div className="min-w-0">
                   <p className="font-semibold">{item.title}</p>
-                  <p className="text-sm text-slate-600">{item.teamName}</p>
+                  <p className="text-sm text-slate-600">{item.teamName}{' · '}{projectCategory(item)}</p>
                 </div>
                 <div className="flex items-center gap-3">
                   <Badge tone={status.tone}><Icon className="size-3.5" aria-hidden />{status.label}</Badge>

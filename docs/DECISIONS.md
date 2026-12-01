@@ -72,6 +72,14 @@ O ciclo pode aceitar votos de qualquer aluno `@aluno.ifsc.edu.br` (`settings.pub
 
 Ligar ou desligar a opção num ciclo aberto exige pausá-lo para edição.
 
+## 01/12/2026 — Categorias de projetos
+
+Cada projeto tem uma categoria (`category`), como "Jogos" ou "Sistemas", informada no cadastro ou na coluna "Categoria" da planilha colada. Projetos sem categoria, inclusive os cadastrados antes do campo existir, valem "Projetos", sem migração no banco: a leitura usa `projectCategory`. As consequências:
+
+- **Importação:** o cabeçalho "Grupo | Nome | Categoria" é reconhecido. Categoria vazia na reimportação mantém a atual do projeto.
+- **Resultados:** a posição geral continua; a publicação acrescenta `categoryRank`, a posição dentro da categoria, também por público. Servidor, prévia e alunos têm o filtro "Todas / categoria", com médias e comparações da categoria escolhida.
+- **Regras:** `category` é aceita em projetos, cópias públicas, resultados e painel; `categoryRank` só no painel. Nada muda na nota de cada projeto.
+
 ## 01/12/2026 — Nomes dos integrantes iguais ao cadastro
 
 Na importação de projetos, um integrante informado pelo nome só é aceito se o nome for igual ao de um aluno ativo da turma, desconsiderando acentos, maiúsculas, pontuação e espaços extras. Antes, nomes parecidos eram associados por semelhança, o que poderia ligar a pessoa errada sem que ninguém percebesse. Agora um nome diferente bloqueia a importação, e a mensagem mostra o nome cadastrado para corrigir na planilha. Nomes repetidos na turma exigem o e-mail institucional.

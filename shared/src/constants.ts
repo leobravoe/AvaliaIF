@@ -7,6 +7,11 @@ const STUDENT_DOMAIN = 'aluno.ifsc.edu.br'
 const MAX_CRITERIA = 10
 const MAX_FEEDBACK_LENGTH = 2000
 const MAX_PROJECT_MEMBERS = 20
+/** Categoria dos projetos sem categoria informada (inclusive os cadastrados antes do campo existir). */
+const DEFAULT_PROJECT_CATEGORY = 'Projetos'
+const MAX_CATEGORY_LENGTH = 60
+/** Categoria exibida de um projeto: a informada ou a genérica. */
+const projectCategory = (project: { category?: string | null }): string => project.category?.trim() || DEFAULT_PROJECT_CATEGORY
 /** Operações por lote de escrita. O Firestore aceita 500; a margem cobre documentos auxiliares. */
 const WRITE_BATCH_LIMIT = 450
 const MIN_WAIVER_REASON = 5
@@ -104,6 +109,9 @@ export {
   MAX_CRITERIA,
   MAX_FEEDBACK_LENGTH,
   MAX_PROJECT_MEMBERS,
+  DEFAULT_PROJECT_CATEGORY,
+  MAX_CATEGORY_LENGTH,
+  projectCategory,
   WRITE_BATCH_LIMIT,
   MIN_WAIVER_REASON,
   MAX_CLASS_EDITORS,

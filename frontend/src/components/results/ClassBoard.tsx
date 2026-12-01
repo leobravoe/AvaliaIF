@@ -1,14 +1,17 @@
 import { Fragment, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react'
-import { type AudienceResult, type Criterion, type EvaluationAudience, type OverviewAudience, formatScore, pickAudience } from '@avaliaif/shared'
+import { type AudienceResult, type Criterion, type EvaluationAudience, type OverviewAudience, formatScore, pickAudience, projectCategory } from '@avaliaif/shared'
 import { CriteriaRadar, DistributionChart, ScoreBars } from '../charts/index.tsx'
 import { Badge, Card, Checkbox, cx } from '../ui/index.tsx'
+import { type CategoryChoice, CategoryFilter, categoriesOf, inCategory, positionsBy } from './CategoryFilter.tsx'
 
 interface BoardEntry extends AudienceResult {
   projectId: string
   projectTitle: string
   teamName: string
+  category?: string
   rank: number | null
+  categoryRank?: number | null
   byAudience?: Partial<Record<EvaluationAudience, AudienceResult>> | null
 }
 
@@ -30,11 +33,26 @@ type SortKey = 'title' | 'average' | string
  */
 const ClassBoard = ({ entries, ownProjectIds, criteria, scale, overview, audience }: ClassBoardProps) => {
   const own = new Set(ownProjectIds)
-  const rows = useMemo(() => entries.map((entry) => ({ ...entry, ...pickAudience(entry, audience) })), [entries, audience])
+  const allRows = useMemo(() => entries.map((entry) => ({ ...entry, ...pickAudience(entry, audience) })), [entries, audience])
+  const [category, setCategory] = useState<CategoryChoice>(null)
+  const categories = categoriesOf(allRows)
+  const rows = inCategory(allRows, category)
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'average', desc: true })
   const [compare, setCompare] = useState<string[]>([])
   const [open, setOpen] = useState<string | null>(null)
   const showRank = rows.some((row) => row.rank !== null)
+  // Posição publicada na categoria; com outro público, recalculada pela média desse público.
+  const localPositions = positionsBy(rows, (row) => row.statistics?.average)
+  const positionOf = (row: (typeof rows)[number]) => {
+    if (row.rank === null) return null
+    if (category === null) return audience === 'all' ? row.rank : positionsBy(allRows, (item) => item.statistics?.average).get(row.projectId) ?? null
+    return audience === 'all' && row.categoryRank != null ? row.categoryRank : localPositions.get(row.projectId) ?? null
+  }
+  const showCategoryColumn = category === null && categories.length > 1
+  const categoryCriteria = category === null ? null : Object.fromEntries(criteria.map((criterion) => {
+    const values = rows.map((row) => row.criterionAverages[criterion.id]).filter((value): value is number => typeof value === 'number')
+    return [criterion.id, values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null]
+  }))
 
   const valueOf = (row: (typeof rows)[number], key: SortKey): number | string => {
     if (key === 'title') return row.projectTitle
@@ -60,8 +78,9 @@ const ClassBoard = ({ entries, ownProjectIds, criteria, scale, overview, audienc
 
   return (
     <div className="space-y-6">
+      <CategoryFilter categories={categories} value={category} onChange={(value) => { setCategory(value); setCompare([]); setOpen(null) }} />
       <ScoreBars
-        title="Média de cada projeto"
+        title={category === null ? 'Média de cada projeto' : `Média de cada projeto — ${category}`}
         description={`Nota ponderada média, escala 0 a ${scale}. Seu projeto aparece marcado.`}
         max={scale}
         labelChars={30}
@@ -78,8 +97,9 @@ const ClassBoard = ({ entries, ownProjectIds, criteria, scale, overview, audienc
             <caption className="sr-only">Médias de cada projeto por critério</caption>
             <thead className="bg-slate-50 text-slate-600">
               <tr>
-                {showRank && <th scope="col" className="px-2 py-2">Posição</th>}
+                {showRank && <th scope="col" className="px-2 py-2">{category === null ? 'Posição' : 'Posição na categoria'}</th>}
                 {header('title', 'Projeto')}
+                {showCategoryColumn && <th scope="col" className="px-2 py-2">Categoria</th>}
                 {header('average', 'Média', 'text-right')}
                 {criteria.map((criterion) => <Fragment key={criterion.id}>{header(criterion.id, criterion.name, 'text-right')}</Fragment>)}
               </tr>
@@ -87,11 +107,12 @@ const ClassBoard = ({ entries, ownProjectIds, criteria, scale, overview, audienc
             <tbody>
               {sorted.map((row) => (
                 <tr key={row.projectId} className={cx('border-t border-slate-100', own.has(row.projectId) && 'bg-brand-50 font-semibold')}>
-                  {showRank && <td className="px-2 py-1.5 tabular-nums">{row.rank ? `${row.rank}º` : '—'}</td>}
+                  {showRank && <td className="px-2 py-1.5 tabular-nums">{positionOf(row) ? `${positionOf(row)}º` : '—'}</td>}
                   <th scope="row" className="px-2 py-1.5 text-left font-normal">
                     <span className={cx(own.has(row.projectId) && 'font-semibold')}>{row.projectTitle}</span>
                     <span className="block text-xs text-slate-500">{row.teamName}{own.has(row.projectId) ? ' · seu projeto' : ''}</span>
                   </th>
+                  {showCategoryColumn && <td className="px-2 py-1.5">{projectCategory(row)}</td>}
                   <td className="px-2 py-1.5 text-right tabular-nums">{formatScore(row.statistics?.average)}</td>
                   {criteria.map((criterion) => <td key={criterion.id} className="px-2 py-1.5 text-right tabular-nums">{formatScore(row.criterionAverages[criterion.id])}</td>)}
                 </tr>
@@ -118,7 +139,7 @@ const ClassBoard = ({ entries, ownProjectIds, criteria, scale, overview, audienc
             series={[
               ...(mine ? [{ name: `${mine.projectTitle} (seu)`, values: mine.criterionAverages }] : []),
               ...compared.map((row) => ({ name: row.projectTitle, values: row.criterionAverages })),
-              ...(overview ? [{ name: 'Média da turma', values: overview.classCriterionAverages }] : []),
+              ...(categoryCriteria ? [{ name: `Média — ${category}`, values: categoryCriteria }] : overview ? [{ name: 'Média da turma', values: overview.classCriterionAverages }] : []),
             ]}
           />
         )}
@@ -137,7 +158,7 @@ const ClassBoard = ({ entries, ownProjectIds, criteria, scale, overview, audienc
               <button type="button" aria-expanded={expanded} onClick={() => setOpen(expanded ? null : row.projectId)}
                 className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left">
                 <span className="min-w-0">
-                  <span className="block font-semibold">{row.projectTitle} {own.has(row.projectId) && <Badge tone="success">Seu projeto</Badge>}</span>
+                  <span className="block font-semibold">{row.projectTitle} {own.has(row.projectId) && <Badge tone="success">Seu projeto</Badge>} {categories.length > 1 && <Badge tone="neutral">{projectCategory(row)}</Badge>}</span>
                   <span className="block text-xs text-slate-500">{row.teamName} · {row.statistics ? `${row.statistics.validEvaluations} avaliações` : 'sem avaliações válidas'}</span>
                 </span>
                 <span className="flex shrink-0 items-center gap-2">

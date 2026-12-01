@@ -16,7 +16,7 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 | `classes/{c}/members/{email}` | servidor dono | dono; o próprio aluno | O id é o e-mail normalizado. Reimportar não duplica. O aluno encontra as turmas por consulta de grupo `members where email == eu`. |
 | `classes/{c}/auditLogs/{id}` | servidor dono, só inclusão | dono | Toda transição crítica exige um registro novo na mesma requisição. |
 | `classes/{c}/cycles/{cycleId}` | servidor (transições); aluno (só o contador de envios) | dono; aluno, exceto em rascunho e abertura | Critérios embutidos com `criteriaIds` e `criteriaMax` para validação sem laços. Limite de 10 critérios. |
-| `…/projects/{id}` | dono, só em rascunho | dono; aluno | Integrantes escolhidos entre os alunos da turma. |
+| `…/projects/{id}` | dono, só em rascunho | dono; aluno | Integrantes escolhidos entre os alunos da turma. `category` (até 60 caracteres) agrupa os projetos nos resultados; ausente vale "Projetos". |
 | `…/participants/{email}` | dono, só durante a abertura | dono | Retrato fixo da turma (RN34). |
 | `…/assignments/{projeto__email}` | dono, só durante a abertura; dispensa durante a avaliação | dono; o próprio aluno | Id determinístico. O aluno nunca grava. |
 | `…/evaluations/{assignmentId}` | o aluno da atribuição | o próprio aluno; dono | Uma por atribuição (RN10). O servidor não grava (RN19). |
@@ -26,7 +26,7 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 | `…/publications/{pubId}` | dono | dono; aluno, somente a versão ativa | `preparing` → `complete` → `superseded` ou `revoked`. |
 | `…/publications/{p}/results/{projectId}` | dono, só em `preparing` | dono; autores do projeto (`audienceEmails`) | Imutável. A lista de campos permitidos não inclui dados de avaliadores. |
 | `…/publications/{p}/overview/class` | dono, só em `preparing` | alunos da turma, exceto no modo privado | Média da turma; nos modos compartilhado e aberto, notas de todos os projetos. |
-| `…/publications/{p}/board/{projectId}` | dono, só em `preparing` e no modo aberto | dono; alunos ativos da turma, se a publicação for a ativa e o modo for aberto | Imutável. Resultado de cada projeto para comparação, sem nota acadêmica, e-mails ou avaliadores; comentários só com `showOtherComments`. |
+| `…/publications/{p}/board/{projectId}` | dono, só em `preparing` e no modo aberto | dono; alunos ativos da turma, se a publicação for a ativa e o modo for aberto | Imutável. Resultado de cada projeto para comparação, sem nota acadêmica, e-mails ou avaliadores; comentários só com `showOtherComments`. Traz `category` e `categoryRank` (posição entre os projetos da mesma categoria, só com classificação ligada). |
 
 ## Estados do ciclo
 

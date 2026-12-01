@@ -85,6 +85,7 @@ const seedClass = async (staff: Person, options: SeedOptions = {}) => {
       title: `Projeto ${index + 1}`,
       description: '',
       teamName: `Equipe 0${index + 1}`,
+      category: index < 2 ? 'Jogos' : 'Sistemas',
       memberEmails: members,
       memberNames: members.map((email) => email.split('@')[0]!),
       imageUrl: '',

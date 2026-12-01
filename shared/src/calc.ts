@@ -1,4 +1,4 @@
-import { DISTRIBUTION_BANDS } from './constants.ts'
+import { DISTRIBUTION_BANDS, projectCategory } from './constants.ts'
 import type {
   AcademicGrade,
   ConsistencyIssue,
@@ -92,6 +92,7 @@ interface ReviewProject {
   id: string
   title: string
   teamName: string
+  category?: string
   memberEmails: string[]
 }
 
@@ -201,6 +202,7 @@ const computeReview = (input: ReviewInput): ReviewOutput => {
       projectId: project.id,
       title: project.title,
       teamName: project.teamName,
+      category: projectCategory(project),
       memberEmails: project.memberEmails,
       statistics,
       criterionAverages,

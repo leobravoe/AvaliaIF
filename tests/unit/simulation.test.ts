@@ -106,6 +106,26 @@ describe('painel da turma (aberto à turma)', () => {
     staffGrades: { p1: 9 },
   })
 
+  it('classifica também dentro de cada categoria; projeto sem categoria fica em "Projetos"', () => {
+    const categorized = buildPreview({
+      criteria: DEFAULT_CRITERIA,
+      criteriaVersion: 1,
+      projects: projects.map((project, n) => ({ ...project, category: n === 3 ? undefined : n < 2 ? 'Jogos' : 'Sistemas' })),
+      assignments: plan.assignments.map((item) => ({ id: item.id, projectId: item.projectId, status: 'pending' as const })),
+      settings: { ...DEFAULT_SETTINGS, minEvaluationsForDisclosure: 3, resultsVisibility: 'open', showRanking: true },
+      evaluations: simulateEvaluations({ seed: 5, criteria: DEFAULT_CRITERIA, criteriaVersion: 1, assignments: plan.assignments }),
+      staffGrades: {},
+    })
+    const byId = new Map(categorized.board.map((entry) => [entry.projectId, entry]))
+    expect(['p1', 'p2', 'p3', 'p4'].map((id) => byId.get(id)!.category)).toEqual(['Jogos', 'Jogos', 'Sistemas', 'Projetos'])
+    const jogos = ['p1', 'p2'].map((id) => byId.get(id)!)
+    expect(jogos.map((entry) => entry.categoryRank).sort()).toEqual([1, 2])
+    expect(byId.get('p3')!.categoryRank).toBe(1)
+    expect(byId.get('p4')!.categoryRank).toBe(1)
+    expect(categorized.overview!.projects.find((item) => item.projectId === 'p3')!.categoryRank).toBe(1)
+    expect(categorized.results.find((result) => result.projectId === 'p4')!.category).toBe('Projetos')
+  })
+
   it('só existe no modo aberto e traz todos os projetos sem nota acadêmica nem e-mails', () => {
     expect(build({ resultsVisibility: 'shared' }).board).toEqual([])
     const open = build({ resultsVisibility: 'open', showRanking: true })

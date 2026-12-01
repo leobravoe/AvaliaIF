@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ChevronDown, ExternalLink } from 'lucide-react'
 import type { Timestamp } from 'firebase/firestore'
-import { type CycleDoc, type Feedback, type Scores, MAX_FEEDBACK_LENGTH, assignmentIdFor, formatScore, weightedScore, withDefaultDescriptions } from '@avaliaif/shared'
+import { type CycleDoc, type Feedback, type Scores, MAX_FEEDBACK_LENGTH, assignmentIdFor, formatScore, weightedScore, withDefaultDescriptions, projectCategory } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useActor } from '../../contexts/AuthContext.tsx'
 import { useAction, useAsync } from '../../hooks/useAsync.ts'
@@ -43,6 +43,7 @@ const writeLocal = (id: string, draft: LocalDraft | null) => {
 interface ProjectInfo {
   title: string
   teamName: string
+  category?: string
   description: string
   imageUrl: string
   repositoryUrl: string
@@ -174,7 +175,7 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
       <PageHeader
         crumbs={crumbs}
         title={project.title}
-        subtitle={<span className="flex flex-wrap items-center gap-2">{project.teamName} <Badge tone={submitted ? 'success' : evaluation ? 'pending' : 'neutral'}>{submitted ? `Enviada (revisão ${evaluation!.revision})` : evaluation ? 'Rascunho' : 'Não iniciada'}</Badge></span>}
+        subtitle={<span className="flex flex-wrap items-center gap-2">{project.teamName} <Badge tone="info">{projectCategory(project)}</Badge> <Badge tone={submitted ? 'success' : evaluation ? 'pending' : 'neutral'}>{submitted ? `Enviada (revisão ${evaluation!.revision})` : evaluation ? 'Rascunho' : 'Não iniciada'}</Badge></span>}
       />
       {note && <div className="mb-6"><Alert tone="info">{note}</Alert></div>}
       {!windowOpen && <div className="mb-6"><Alert tone="info">{cycle.status === 'editing' ? 'As avaliações estão pausadas enquanto o servidor ajusta o ciclo. O que você salvou está preservado; volte quando ele reabrir.' : cycle.status === 'open' && now < cycle.startAt.toMillis() ? `As avaliações abrem em ${formatDateTime(cycle.startAt)}.` : 'O período de avaliação está fechado. Você pode apenas consultar sua resposta.'}</Alert></div>}

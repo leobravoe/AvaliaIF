@@ -502,11 +502,12 @@ service cloud.firestore {
         match /projects/{projectId} {
           function validProject() {
             let d = request.resource.data;
-            return d.keys().hasOnly(['title', 'description', 'teamName', 'memberEmails', 'memberNames', 'imageUrl',
+            return d.keys().hasOnly(['title', 'description', 'teamName', 'category', 'memberEmails', 'memberNames', 'imageUrl',
                 'repositoryUrl', 'applicationUrl', 'videoUrl', 'instructions', 'order', 'createdAt', 'updatedAt'])
               && str(d.title, 1, 200)
               && str(d.description, 0, 5000)
               && str(d.teamName, 0, 120)
+              && str(d.get('category', ''), 0, 60)
               && d.memberEmails is list && d.memberEmails.size() <= 20
               && d.memberNames is list && d.memberNames.size() == d.memberEmails.size()
               && str(d.imageUrl, 0, 1000) && str(d.repositoryUrl, 0, 1000)
@@ -656,7 +657,7 @@ service cloud.firestore {
           allow create, update: if isOwner(classId)
             && cycleData(classId, cycleId).status == 'opening'
             && exists(/databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId)/projects/$(projectId))
-            && request.resource.data.keys().hasOnly(['title', 'description', 'teamName', 'imageUrl', 'repositoryUrl',
+            && request.resource.data.keys().hasOnly(['title', 'description', 'teamName', 'category', 'imageUrl', 'repositoryUrl',
                  'applicationUrl', 'videoUrl', 'instructions', 'order', 'updatedAt'])
             && str(request.resource.data.title, 1, 200)
             && request.resource.data.updatedAt == request.time;
@@ -785,7 +786,7 @@ service cloud.firestore {
               || (visibleToStudents() && myEmail() in resource.data.audienceEmails);
             allow create: if isOwner(classId)
               && get(pubPath(pubId)).data.status == 'preparing'
-              && request.resource.data.keys().hasOnly(['projectId', 'projectTitle', 'teamName', 'audienceEmails',
+              && request.resource.data.keys().hasOnly(['projectId', 'projectTitle', 'teamName', 'category', 'audienceEmails',
                    'version', 'statistics', 'criterionAverages', 'distribution', 'strengths', 'improvements',
                    'withheld', 'byAudience', 'academic', 'createdAt'])
               && request.resource.data.projectId == projectId
@@ -805,7 +806,7 @@ service cloud.firestore {
             allow create: if isOwner(classId)
               && get(pubPath(pubId)).data.status == 'preparing'
               && get(pubPath(pubId)).data.visibility == 'open'
-              && request.resource.data.keys().hasOnly(['projectId', 'projectTitle', 'teamName', 'version', 'rank',
+              && request.resource.data.keys().hasOnly(['projectId', 'projectTitle', 'teamName', 'category', 'version', 'rank', 'categoryRank',
                    'statistics', 'criterionAverages', 'distribution', 'strengths', 'improvements', 'withheld',
                    'byAudience', 'createdAt'])
               && request.resource.data.projectId == projectId

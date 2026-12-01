@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { academicGrade, formatScore, rubricLabel } from '@avaliaif/shared'
+import { academicGrade, formatScore, projectCategory, rubricLabel } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useAction, useAsync } from '../../../hooks/useAsync.ts'
 import { listStaffGrades, loadReviewInput, saveStaffGrade } from '../../../services/operations.ts'
 import { CriteriaRadar, DistributionChart, ScoreBars } from '../../../components/charts/index.tsx'
 import { Alert, Badge, Button, Card, Checkbox, Field, Input, Select, Spinner, Stat } from '../../../components/ui/index.tsx'
 import { AUDIENCE_LABELS, type AudienceFilter } from '../../../components/results/ResultView.tsx'
+import { type CategoryChoice, CategoryFilter, categoriesOf, inCategory, positionsBy } from '../../../components/results/CategoryFilter.tsx'
 import type { CycleContext } from './types.ts'
 
 const ResultsTab = ({ context }: { context: CycleContext }) => {
@@ -18,6 +19,7 @@ const ResultsTab = ({ context }: { context: CycleContext }) => {
   const [compare, setCompare] = useState<string[]>([])
   const [gradeDraft, setGradeDraft] = useState<Record<string, string>>({})
   const [audience, setAudience] = useState<AudienceFilter>('all')
+  const [category, setCategory] = useState<CategoryChoice>(null)
   const scale = cycle.settings.scoreScale
   const composition = cycle.settings.academicComposition
 
@@ -27,10 +29,23 @@ const ResultsTab = ({ context }: { context: CycleContext }) => {
   // Consistência e pendências sempre pela apuração completa; números pelo público escolhido.
   const full = data.data.review
   const review = (audience !== 'all' && audiences?.[audience]) || full
-  const ranked = [...review.projects].sort((a, b) => (b.statistics?.average ?? -1) - (a.statistics?.average ?? -1))
+  const categories = categoriesOf(review.projects)
+  const projects = inCategory(review.projects, category)
+  const ranked = [...projects].sort((a, b) => (b.statistics?.average ?? -1) - (a.statistics?.average ?? -1))
   const best = ranked[0]?.statistics ? ranked[0] : null
-  const evaluated = review.projects.filter((project) => project.statistics).length
+  const evaluated = projects.filter((project) => project.statistics).length
   const comparing = review.projects.filter((project) => compare.includes(project.projectId))
+  const positions = positionsBy(projects, (project) => project.statistics?.average)
+  // Com uma categoria escolhida, as médias de referência passam a ser as da categoria.
+  const mean = (values: Array<number | null | undefined>) => {
+    const valid = values.filter((value): value is number => typeof value === 'number')
+    return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : null
+  }
+  const groupAverage = category === null ? review.classStatistics?.average ?? null : mean(projects.map((project) => project.statistics?.average))
+  const groupCriteria = category === null
+    ? review.classCriterionAverages
+    : Object.fromEntries(cycle.criteria.map((criterion) => [criterion.id, mean(projects.map((project) => project.criterionAverages[criterion.id]))]))
+  const groupLabel = category === null ? 'turma' : `categoria ${category}`
 
   return (
     <div className="space-y-6">
@@ -51,26 +66,27 @@ const ResultsTab = ({ context }: { context: CycleContext }) => {
           )}</Field>
         </div>
       )}
+      <CategoryFilter categories={categories} value={category} onChange={(value) => { setCategory(value); setCompare([]) }} />
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Nota média geral" value={formatScore(review.classStatistics?.average)} hint="Média entre projetos" />
+        <Stat label={category === null ? 'Nota média geral' : `Nota média — ${category}`} value={formatScore(groupAverage)} hint="Média entre projetos" />
         <Stat label="Maior média" value={formatScore(best?.statistics?.average)} hint={best?.title} />
-        <Stat label="Projetos avaliados" value={evaluated} hint={`${evaluated} de ${review.projects.length}`} />
-        <Stat label="Avaliações válidas" value={review.projects.reduce((sum, project) => sum + (project.statistics?.validEvaluations ?? 0), 0)} />
+        <Stat label="Projetos avaliados" value={evaluated} hint={`${evaluated} de ${projects.length}`} />
+        <Stat label="Avaliações válidas" value={projects.reduce((sum, project) => sum + (project.statistics?.validEvaluations ?? 0), 0)} />
       </div>
       <div className="grid gap-6 lg:grid-cols-2">
-        <ScoreBars title="Desempenho dos projetos" description={`Média ponderada de cada projeto, escala 0 a ${scale}.`} max={scale} data={ranked.map((project) => ({ label: project.title, value: project.statistics?.average ?? null }))} />
-        <ScoreBars title="Desempenho médio por critério" description="Média da turma em cada critério, normalizada para a escala." max={scale} data={cycle.criteria.map((criterion) => ({ label: criterion.name, value: review.classCriterionAverages[criterion.id] ?? null }))} />
+        <ScoreBars title={category === null ? 'Desempenho dos projetos' : `Desempenho dos projetos — ${category}`} description={`Média ponderada de cada projeto, escala 0 a ${scale}.`} max={scale} data={ranked.map((project) => ({ label: project.title, value: project.statistics?.average ?? null }))} />
+        <ScoreBars title="Desempenho médio por critério" description={`Média da ${groupLabel} em cada critério, normalizada para a escala.`} max={scale} data={cycle.criteria.map((criterion) => ({ label: criterion.name, value: groupCriteria[criterion.id] ?? null }))} />
       </div>
       <Card title="Comparativo entre projetos">
         <div className="mb-3 flex flex-wrap gap-4">
-          {review.projects.map((project) => (
+          {projects.map((project) => (
             <Checkbox key={project.projectId} label={project.title} checked={compare.includes(project.projectId)} onChange={(value) => setCompare(value ? [...compare, project.projectId].slice(-4) : compare.filter((id) => id !== project.projectId))} />
           ))}
         </div>
         {comparing.length > 0 && (
           <CriteriaRadar title="Critérios por projeto" description="Até quatro projetos sobre os mesmos critérios." max={scale} criteria={cycle.criteria} series={[
             ...comparing.map((project) => ({ name: project.title, values: project.criterionAverages })),
-            { name: 'Média da turma', values: review.classCriterionAverages },
+            { name: category === null ? 'Média da turma' : `Média — ${category}`, values: groupCriteria },
           ]} />
         )}
       </Card>
@@ -80,7 +96,12 @@ const ResultsTab = ({ context }: { context: CycleContext }) => {
           const grade = grades[project.projectId]?.grade ?? null
           const composed = composition.enabled ? academicGrade(stats?.average ?? null, grade, composition.peerWeight) : null
           return (
-            <Card key={project.projectId} title={project.title} actions={stats && <Badge tone="info">{rubricLabel(stats.average, scale, cycle.rubric)}</Badge>}>
+            <Card key={project.projectId} title={project.title} actions={
+              <span className="flex flex-wrap items-center gap-2">
+                <Badge tone="neutral">{projectCategory(project)}{positions.get(project.projectId) ? ` · ${positions.get(project.projectId)}º${category === null ? ' geral' : ''}` : ''}</Badge>
+                {stats && <Badge tone="info">{rubricLabel(stats.average, scale, cycle.rubric)}</Badge>}
+              </span>
+            }>
               {!stats ? <p className="text-sm text-slate-600">Sem avaliações válidas. O projeto não recebe nota zero automaticamente.</p> : (
                 <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
                   <div>
