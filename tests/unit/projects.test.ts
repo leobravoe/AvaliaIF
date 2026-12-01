@@ -43,6 +43,33 @@ describe('importação de projetos', () => {
     expect(result.projects[0]!.members[0]!.approximate).toBe(false)
   })
 
+  it('ignora a linha de título copiada da planilha e aceita nomes em células ou linhas separadas', () => {
+    const expected = [
+      ['ana.s@aluno.ifsc.edu.br', 'bruno.k@aluno.ifsc.edu.br'],
+      ['joao.v@aluno.ifsc.edu.br', 'pedro.k@aluno.ifsc.edu.br'],
+    ]
+    const read = (pasted: string) => {
+      const result = parseProjects(pasted, roster)
+      expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([])
+      expect(result.projects.map((p) => [p.teamName, p.title, p.order])).toEqual([['Grupo A', 'Old Kiri', 1], ['Grupo B', 'Nextage', 2]])
+      expect(result.projects.map((p) => p.members.map((m) => m.email))).toEqual(expected)
+    }
+    // Google Planilhas: título "Grupos" com a segunda célula vazia e nomes numa célula com quebras de linha.
+    read(['Grupos\t', 'Grupo A - Old Kiri\t"Ana Paula Souza', 'Bruno Kumineck"', 'Grupo B - Nextage\t"João Victor Ramos', 'Pedro Knebel"'].join('\n'))
+    // Cabeçalho com duas colunas e um nome por célula na mesma linha.
+    read(['Grupos e nome dos trabalhos\tIntegrantes', 'Grupo A - Old Kiri\tAna Paula Souza\tBruno Kumineck', 'Grupo B - Nextage\tJoão Victor Ramos\t\tPedro Knebel'].join('\n'))
+    // Célula do grupo mesclada: as linhas seguintes chegam com a primeira célula vazia.
+    read(['Grupo A - Old Kiri\tAna Paula Souza', '\tBruno Kumineck', 'Grupo B - Nextage\tJoão Victor Ramos', '\tPedro Knebel', '\t'].join('\r\n'))
+    // Linhas reservadas ("Grupo I", "Grupo J") sem título nem nomes são ignoradas.
+    read(['Grupos\t', 'Grupo A - Old Kiri\t"Ana Paula Souza', 'Bruno Kumineck"', 'Grupo B - Nextage\t"João Victor Ramos', 'Pedro Knebel"', 'Grupo I\t', 'Grupo J\t'].join('\n'))
+  })
+
+  it('avisa grupo colado sem integrantes', () => {
+    const result = parseProjects(['Grupo A - Old Kiri\tAna Paula Souza', 'Grupo B - Nextage\t'].join('\n'), roster)
+    expect(result.projects).toHaveLength(2)
+    expect(result.issues).toContainEqual({ line: 2, severity: 'warning', message: '"Nextage" está sem integrantes.' })
+  })
+
   it('lê CSV com cabeçalho e e-mails, e o CSV exportado é relido igual', () => {
     const csv = 'titulo,equipe,ordem,integrantes,repositorio\nOld Kiri,Grupo A,2,ana.s@aluno.ifsc.edu.br;BRUNO.K@aluno.ifsc.edu.br,https://github.com/x\n'
     const result = parseProjects(csv, roster)

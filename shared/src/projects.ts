@@ -157,6 +157,36 @@ const splitGroupTitle = (value: string): { teamName: string; title: string } => 
   return match ? { teamName: match[1]!.trim(), title: match[2]!.trim() } : { teamName: '', title: value.trim() }
 }
 
+/** Títulos de coluna comuns em planilhas de grupos; uma linha só com eles é cabeçalho, não projeto. */
+const PASTE_HEADER_WORDS = new Set([
+  'grupo', 'grupos', 'equipe', 'equipes', 'time', 'times', 'projeto', 'projetos', 'trabalho', 'trabalhos',
+  'nome do trabalho', 'nome dos trabalhos', 'nome do projeto', 'nome dos projetos', 'grupos e nome dos trabalhos',
+  'titulo', 'tema', 'integrantes', 'membros', 'alunos', 'nome', 'nomes', 'participantes', 'componentes',
+])
+
+/**
+ * Normaliza linhas coladas de planilha sem cabeçalho reconhecido para [grupo/título, integrantes]:
+ * descarta as linhas de título no início, junta nomes em células vizinhas da mesma linha e anexa
+ * ao grupo anterior as linhas com a primeira célula vazia (células mescladas copiadas).
+ */
+const pastedRows = (rows: Array<{ line: number; cells: string[] }>): Array<{ line: number; cells: string[] }> => {
+  let start = 0
+  while (start < rows.length && rows[start]!.cells.filter(Boolean).every((cell) => PASTE_HEADER_WORDS.has(simplify(cell)))) start += 1
+  const result: Array<{ line: number; cells: string[] }> = []
+  for (const row of rows.slice(start)) {
+    const [first = '', ...rest] = row.cells
+    const names = rest.filter(Boolean).join('\n')
+    const previous = result[result.length - 1]
+    if (!first && previous) {
+      if (names) previous.cells[1] = [previous.cells[1], names].filter(Boolean).join('\n')
+      continue
+    }
+    result.push({ line: row.line, cells: [first, names] })
+  }
+  // "Grupo I" sem título nem nomes é uma linha reservada da planilha, não um projeto.
+  return result.filter((row) => row.cells[1] || !/^(grupo|equipe|time)\s+\S+$/i.test(row.cells[0]!.trim()))
+}
+
 const uniqueId = (title: string, used: Set<string>): string => {
   const base = slugify(title).slice(0, 36) || 'projeto'
   let id = base
@@ -186,7 +216,7 @@ const parseProjects = (text: string, roster: RosterPerson[], existingIds: Iterab
   const usedIds = new Set(existingIds)
   const memberOf = new Map<string, string>()
 
-  for (const [index, row] of (hasHeader ? rows.slice(1) : rows).entries()) {
+  for (const [index, row] of (hasHeader ? rows.slice(1) : pastedRows(rows)).entries()) {
     const get = (key: string) => (columns[key]! >= 0 ? row.cells[columns[key]!] ?? '' : '')
     let title = get('title')
     let teamName = get('teamName')
@@ -209,8 +239,9 @@ const parseProjects = (text: string, roster: RosterPerson[], existingIds: Iterab
         continue
       }
       members.push({ email: normalizeEmail(match.person.email), name: match.person.name, source: raw, approximate: !match.exact })
-      if (!match.exact) issues.push({ line: row.line, severity: 'warning', message: `"${raw}" associado a ${match.person.name}. Confira.` })
+      if (!match.exact) issues.push({ line: row.line, severity: 'warning', message: `Nome diferente do cadastro: "${raw}" na planilha, "${match.person.name}" na turma. Foi associado a esse aluno; corrija a planilha se preferir.` })
     }
+    if (!get('members').trim()) issues.push({ line: row.line, severity: 'warning', message: `"${title}" está sem integrantes.` })
     const unique = members.filter((member, i) => members.findIndex((other) => other.email === member.email) === i)
     for (const member of unique) {
       const other = memberOf.get(member.email)

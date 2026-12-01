@@ -6,6 +6,7 @@ import { useAction } from '../../../hooks/useAsync.ts'
 import { type ProjectInput, deleteProject, importProjects, saveProject } from '../../../services/operations.ts'
 import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Textarea } from '../../../components/ui/index.tsx'
 import type { CycleContext } from './types.ts'
+import projectsVideo from '../../../assets/projetos-planilha.mp4'
 
 const emptyProject = (order: number): ProjectInput => ({
   title: '',
@@ -99,11 +100,25 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
       </>
     }>
       <div className="space-y-3 text-sm">
+        <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <p className="font-semibold">Copiar da planilha (Google Planilhas, Excel ou LibreOffice)</p>
+          <ol className="mt-1 list-decimal space-y-1 pl-5">
+            <li>Abra a aba com os grupos. Use uma coluna com <em>Grupo A - Título do trabalho</em> e, ao lado, os nomes dos integrantes.</li>
+            <li>Selecione com o mouse do primeiro grupo até o último nome. Pode incluir a linha de títulos, como "Grupos".</li>
+            <li>Copie com <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">C</kbd> e cole no campo abaixo com <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">V</kbd>.</li>
+            <li>Confira a prévia: cada grupo vira um projeto, e os nomes são ligados aos alunos da turma. Acentos e maiúsculas não importam. Nomes digitados diferentes do cadastro aparecem em "Confira" para você corrigir na planilha.</li>
+          </ol>
+          <p className="mt-1 text-xs text-slate-600">Os nomes podem estar numa só célula (um por linha), em células lado a lado ou em linhas abaixo do grupo, quando a célula do grupo é mesclada.</p>
+          <details className="mt-2">
+            <summary className="cursor-pointer font-semibold text-brand-700">Ver o passo a passo em vídeo</summary>
+            <video className="mt-2 w-full rounded-lg" src={projectsVideo} controls muted playsInline preload="metadata" aria-label="Vídeo: como copiar os grupos de uma planilha e colar no AvaliaIF. Os nomes dos alunos aparecem borrados." />
+          </details>
+        </div>
         <p className="text-slate-600">
-          Cole as linhas de uma planilha (uma coluna com <em>Grupo A - Título</em> e outra com os nomes) ou um CSV com cabeçalho <code>titulo, equipe, ordem, integrantes</code> e, opcionalmente, <code>descricao, repositorio, aplicacao, video</code>.
-          Integrantes podem ser e-mails ou nomes, separados por quebra de linha ou ponto e vírgula. Reimportar a planilha corrigida atualiza os projetos de mesmo título (ou da mesma equipe) e, se marcado, exclui os que não estão mais nela.
+          Também aceita CSV com cabeçalho <code>titulo, equipe, ordem, integrantes</code> e, opcionalmente, <code>descricao, repositorio, aplicacao, video</code>, com integrantes por nome ou e-mail.
+          Reimportar a lista corrigida atualiza os projetos de mesmo título (ou da mesma equipe) e, se marcado, exclui os que não estão mais nela.
         </p>
-        <Field label="Projetos">{(id) => <Textarea id={id} rows={7} value={text} placeholder={IMPORT_EXAMPLE} onChange={(e) => setText(e.target.value)} />}</Field>
+        <Field label="Cole aqui os grupos">{(id) => <Textarea id={id} rows={7} value={text} placeholder={IMPORT_EXAMPLE} onChange={(e) => setText(e.target.value)} />}</Field>
         <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-brand-700">
           <Upload className="size-4" aria-hidden /> Escolher arquivo CSV
           <input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" className="sr-only" onChange={async (event) => {

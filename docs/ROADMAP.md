@@ -84,6 +84,14 @@ Próxima pendência: escolher a visibilidade do ciclo real antes de publicar e a
 
 Ajuste: o passo a passo agora pede a seleção só da lista do meio (de "Professores" ao último aluno) e a impressão pelo botão direito; o cartão traz um vídeo de 37 s gravado no SIGAA com nomes, fotos, e-mails, usuários e matrículas borrados antes da captura. O menu do botão direito e a janela de impressão são ilustrações, porque a extensão não captura janelas nativas do Chrome.
 
+## Colar grupos de planilha (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| "Importar projetos" com passo a passo para copiar de Google Planilhas, Excel ou LibreOffice e vídeo de 36 s (planilha real com nomes borrados; parte do AvaliaIF no ambiente de teste). A colagem ignora a linha de títulos ("Grupos") e linhas reservadas sem título nem nomes ("Grupo I"), aceita nomes numa célula, em células lado a lado ou abaixo do grupo mesclado, avisa grupo sem integrantes e mostra "na planilha" e "na turma" quando o nome digitado difere do cadastro | Testes unitários com nomes fictícios nos quatro formatos. Com a colagem real da turma, fora do repositório: 8 projetos, 31 de 31 alunos associados, nenhum erro e 7 nomes digitados diferentes do cadastro, apontados para correção. No navegador, com emuladores: colagem, prévia e importação dos 8 projetos |
+
+Próxima pendência: corrigir na planilha os 7 nomes apontados e importar os projetos do ciclo real.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
