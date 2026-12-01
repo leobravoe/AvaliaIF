@@ -6,6 +6,7 @@ import { useAction, useAsync } from '../../../hooks/useAsync.ts'
 import { listAssignments, listModeration, listStaffGrades, loadReviewInput } from '../../../services/operations.ts'
 import { ScoreBars } from '../../../components/charts/index.tsx'
 import { AUDIENCE_LABELS, type AudienceFilter, PublishedResults } from '../../../components/results/ResultView.tsx'
+import { ClassBoard } from '../../../components/results/ClassBoard.tsx'
 import { Alert, Button, Card, Field, Select, Spinner, Stat } from '../../../components/ui/index.tsx'
 import { exportPdf } from '../../../utils/exporters.ts'
 import { projectReportSections } from '../../../utils/projectReport.ts'
@@ -17,6 +18,7 @@ const visibilityLabels: Record<CycleSettings['resultsVisibility'], string> = {
   private: 'Privado',
   comparative: 'Comparativo',
   shared: 'Compartilhado',
+  open: 'Aberto à turma',
 }
 
 /**
@@ -187,6 +189,25 @@ const PreviewTab = ({ context }: { context: CycleContext }) => {
               </div>
             )}
           </section>
+          {preview.board.length > 0 && (
+            <section aria-labelledby="visao-turma" className="space-y-4 border-t border-slate-200 pt-6">
+              <div>
+                <h2 id="visao-turma" className="text-lg font-semibold">Todos os projetos, como a turma vai ver</h2>
+                <p className="text-sm text-slate-600">Aba "Todos os projetos" da página de resultados, do ponto de vista da equipe escolhida acima.</p>
+              </div>
+              <div className="rounded-2xl border-2 border-dashed border-amber-300 p-4">
+                <p className="mb-4 text-xs font-semibold uppercase tracking-wide text-amber-800">Prévia — não publicada</p>
+                <ClassBoard
+                  entries={preview.board}
+                  ownProjectIds={selected ? [selected.projectId] : []}
+                  criteria={cycle.criteria}
+                  scale={scale}
+                  overview={pickOverview(preview.overview, audience)}
+                  audience={audience}
+                />
+              </div>
+            </section>
+          )}
           {action.error && <Alert tone="danger">{action.error}</Alert>}
         </>
       )}

@@ -5,6 +5,7 @@ import type {
   EvaluationAudience,
   OverviewAudience,
   ProjectReview,
+  PublishedBoardEntry,
   PublishedOverview,
   PublishedProjectResult,
   ResultsVisibility,
@@ -26,6 +27,8 @@ interface BuildPublicationInput {
   version: number
   visibility: ResultsVisibility
   showRanking: boolean
+  /** Modo aberto à turma: divulgar comentários dos outros projetos (padrão: sim). */
+  showOtherComments?: boolean
   minEvaluations: number
   composition: AcademicComposition
   /** Apuração com todas as avaliações válidas (turma e público geral). */
@@ -53,6 +56,23 @@ const PUBLISHED_RESULT_FIELDS = [
   'withheld',
   'byAudience',
   'academic',
+  'createdAt',
+] as const
+
+/** Campos permitidos no painel da turma. As regras do Firestore repetem esta lista. */
+const PUBLISHED_BOARD_FIELDS = [
+  'projectId',
+  'projectTitle',
+  'teamName',
+  'version',
+  'rank',
+  'statistics',
+  'criterionAverages',
+  'distribution',
+  'strengths',
+  'improvements',
+  'withheld',
+  'byAudience',
   'createdAt',
 ] as const
 
@@ -95,7 +115,7 @@ const overviewFor = (review: AudienceReview, input: BuildPublicationInput): Over
     classAverage: review.classStatistics?.average ?? null,
     classCriterionAverages: review.classCriterionAverages,
     projectsEvaluated: review.projects.filter((project) => project.statistics).length,
-    projects: input.visibility === 'shared'
+    projects: input.visibility === 'shared' || input.visibility === 'open'
       ? review.projects.map((project) => ({
           projectId: project.projectId,
           title: project.title,
@@ -146,15 +166,40 @@ const buildPublication = <T>(input: BuildPublicationInput, createdAt: T) => {
           : null,
         createdAt,
       }
-  return { results, overview }
+  // Painel da turma: resultados de todos os projetos, sem nota acadêmica nem e-mails.
+  const rank = rankOf(input.projects)
+  const withoutComments = (result: AudienceResult): AudienceResult =>
+    input.showOtherComments === false ? { ...result, strengths: [], improvements: [] } : result
+  const board: Array<PublishedBoardEntry<T>> = input.visibility !== 'open'
+    ? []
+    : results.map((result) => ({
+        projectId: result.projectId,
+        projectTitle: result.projectTitle,
+        teamName: result.teamName,
+        version: input.version,
+        rank: input.showRanking ? rank(result.projectId) : null,
+        ...withoutComments({
+          statistics: result.statistics,
+          criterionAverages: result.criterionAverages,
+          distribution: result.distribution,
+          strengths: result.strengths,
+          improvements: result.improvements,
+          withheld: result.withheld,
+        }),
+        byAudience: result.byAudience
+          ? Object.fromEntries(Object.entries(result.byAudience).map(([audience, value]) => [audience, withoutComments(value!)]))
+          : null,
+        createdAt,
+      }))
+  return { results, overview, board }
 }
 
 /** Resultado e panorama de um público; "all" (ou recorte ausente) devolve o principal. */
-const pickAudience = <T>(result: PublishedProjectResult<T>, audience: EvaluationAudience | 'all'): AudienceResult =>
+const pickAudience = (result: AudienceResult & { byAudience?: Partial<Record<EvaluationAudience, AudienceResult>> | null }, audience: EvaluationAudience | 'all'): AudienceResult =>
   (audience !== 'all' && result.byAudience?.[audience]) || result
 
 const pickOverview = <T>(overview: PublishedOverview<T> | null, audience: EvaluationAudience | 'all'): OverviewAudience | null =>
   overview ? (audience !== 'all' && overview.byAudience?.[audience]) || overview : null
 
-export { buildPublication, pickAudience, pickOverview, PUBLISHED_RESULT_FIELDS }
+export { buildPublication, pickAudience, pickOverview, PUBLISHED_RESULT_FIELDS, PUBLISHED_BOARD_FIELDS }
 export type { BuildPublicationInput, ModerationEntry, AudienceReview }

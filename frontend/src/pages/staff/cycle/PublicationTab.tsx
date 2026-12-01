@@ -7,6 +7,7 @@ import { useAction, useAsync } from '../../../hooks/useAsync.ts'
 import {
   archiveCycle,
   calculateReview,
+  changeVisibility,
   closeCycle,
   getReview,
   listAuditLogs,
@@ -16,7 +17,7 @@ import {
   reopenCycle,
   revokePublication,
 } from '../../../services/operations.ts'
-import { Alert, Badge, Button, Card, Field, Input, Modal, Spinner, Textarea } from '../../../components/ui/index.tsx'
+import { Alert, Badge, Button, Card, Checkbox, Field, Input, Modal, Select, Spinner, Textarea } from '../../../components/ui/index.tsx'
 import { formatDateTime, fromLocalInput, toLocalInput } from '../../../utils/format.ts'
 import type { CycleContext } from './types.ts'
 
@@ -31,8 +32,11 @@ const actionLabels: Record<string, string> = {
   'cycle.archive': 'Ciclo arquivado',
   'cycle.relax': 'Encerramento com pendências permitido',
   'cycle.edit': 'Avaliações pausadas para edição',
+  'cycle.visibility': 'Visibilidade dos resultados alterada',
   'assignment.waive': 'Dispensa registrada',
 }
+
+const visibilityNames = { private: 'privado', comparative: 'comparativo', shared: 'compartilhado', open: 'aberto à turma' } as const
 
 const statusLabels = { preparing: 'Em preparo (não visível)', complete: 'Visível', superseded: 'Substituída', revoked: 'Revogada' }
 
@@ -51,6 +55,15 @@ const PublicationTab = ({ context }: { context: CycleContext }) => {
   }, [classId, cycleId, cycle.status, cycle.activePublicationId])
   const action = useAction()
   const [dialog, setDialog] = useState<Dialog>(null)
+  const [visibility, setVisibility] = useState({
+    resultsVisibility: cycle.settings.resultsVisibility,
+    showRanking: cycle.settings.showRanking,
+    showOtherComments: cycle.settings.showOtherComments !== false,
+    reason: '',
+  })
+  const visibilityChanged = visibility.resultsVisibility !== cycle.settings.resultsVisibility
+    || visibility.showRanking !== cycle.settings.showRanking
+    || visibility.showOtherComments !== (cycle.settings.showOtherComments !== false)
   const pending = pendingCount(cycle.counters)
   const closed = cycle.status !== 'open'
   const review = data.data?.review
@@ -143,6 +156,49 @@ const PublicationTab = ({ context }: { context: CycleContext }) => {
         )}
       </Card>
 
+      {['open', 'closed', 'published'].includes(cycle.status) && (
+        <Card title="Visibilidade dos resultados">
+          <p className="-mt-2 mb-3 text-sm text-slate-600">
+            Define o que os alunos veem ao publicar. Pode ser alterada sem reabrir as avaliações.
+            {cycle.status === 'published' && ' A versão já publicada não muda: a nova visibilidade vale ao republicar.'}
+          </p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Os alunos veem">{(id) => (
+              <Select id={id} value={visibility.resultsVisibility} onChange={(e) => setVisibility({ ...visibility, resultsVisibility: e.target.value as typeof visibility.resultsVisibility })}>
+                <option value="private">Privado — só o próprio projeto</option>
+                <option value="comparative">Comparativo — + média da turma</option>
+                <option value="shared">Compartilhado — + médias dos projetos</option>
+                <option value="open">Aberto à turma — resultados de todos os projetos</option>
+              </Select>
+            )}</Field>
+            <div className="space-y-2 pt-1">
+              {(visibility.resultsVisibility === 'shared' || visibility.resultsVisibility === 'open') && (
+                <Checkbox label="Mostrar classificação entre projetos" checked={visibility.showRanking} onChange={(value) => setVisibility({ ...visibility, showRanking: value })} />
+              )}
+              {visibility.resultsVisibility === 'open' && (
+                <Checkbox label="Mostrar os comentários recebidos pelos outros projetos" checked={visibility.showOtherComments} onChange={(value) => setVisibility({ ...visibility, showOtherComments: value })} />
+              )}
+            </div>
+          </div>
+          {visibility.resultsVisibility === 'open' && (
+            <div className="mt-3"><Alert tone="pending">Os alunos da turma verão as notas{visibility.showOtherComments ? ' e os comentários' : ''} de todas as equipes. Quem avaliou e a nota acadêmica nunca são divulgados.</Alert></div>
+          )}
+          <div className="mt-3 flex flex-wrap items-end gap-2">
+            <div className="min-w-60 flex-1"><Field label="Motivo (opcional, registrado na auditoria)">{(id) => <Input id={id} value={visibility.reason} maxLength={500} onChange={(e) => setVisibility({ ...visibility, reason: e.target.value })} />}</Field></div>
+            <Button variant="secondary" busy={action.busy === 'visibility'} disabled={!visibilityChanged} onClick={() => void action.run('visibility', async () => {
+              await changeVisibility(db, actor, classId, cycleId, {
+                resultsVisibility: visibility.resultsVisibility,
+                showRanking: visibility.showRanking,
+                showOtherComments: visibility.showOtherComments,
+              }, visibility.reason)
+              setVisibility({ ...visibility, reason: '' })
+              await context.reload()
+              await data.reload()
+            }, cycle.status === 'published' ? 'Visibilidade alterada. Republique para aplicá-la aos alunos.' : 'Visibilidade alterada.')}>Salvar visibilidade</Button>
+          </div>
+        </Card>
+      )}
+
       <Card title="Histórico de publicações">
         {(data.data?.publications ?? []).length === 0 ? <p className="text-sm text-slate-600">Nenhuma versão publicada.</p> : (
           <table className="w-full text-sm">
@@ -181,7 +237,7 @@ const PublicationTab = ({ context }: { context: CycleContext }) => {
       }>
         {dialog && (
           <div className="space-y-3 text-sm">
-            {dialog.kind === 'publish' && <p>Todos os resultados do ciclo serão liberados de uma só vez, conforme a visibilidade <strong>{cycle.settings.resultsVisibility}</strong>. Os avaliadores nunca são identificados. A versão publicada é imutável.</p>}
+            {dialog.kind === 'publish' && <p>Todos os resultados do ciclo serão liberados de uma só vez, conforme a visibilidade <strong>{visibilityNames[cycle.settings.resultsVisibility]}</strong>. Os avaliadores nunca são identificados. A versão publicada é imutável.</p>}
             {dialog.kind === 'republish' && <p>Uma nova versão completa será gerada e substituirá a visível numa única troca. A versão atual fica preservada no histórico.</p>}
             {dialog.kind === 'revoke' && <p>Os alunos deixam de ver os resultados. A versão é preservada para auditoria. Depois será possível reabrir ou republicar.</p>}
             {dialog.kind === 'reopen' && (

@@ -234,7 +234,7 @@ service cloud.firestore {
         allow create: if isOwner(classId)
           && request.resource.data.keys().hasOnly(['action', 'cycleId', 'target', 'reason', 'actorUid', 'actorEmail', 'at'])
           && request.resource.data.action in ['cycle.open', 'cycle.extend', 'cycle.close', 'cycle.reopen',
-               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'cycle.relax', 'cycle.edit', 'assignment.waive', 'evaluation.moderate']
+               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'cycle.relax', 'cycle.edit', 'cycle.visibility', 'assignment.waive', 'evaluation.moderate']
           && str(request.resource.data.cycleId, 1, 100)
           && str(request.resource.data.target, 0, 300)
           && str(request.resource.data.reason, 0, 1000)
@@ -263,7 +263,8 @@ service cloud.firestore {
             && d.settings.requireImprovementFeedback is bool
             && d.settings.anonymousFeedback == true
             && (!('publicVoting' in d.settings) || d.settings.publicVoting is bool)
-            && d.settings.resultsVisibility in ['private', 'comparative', 'shared']
+            && d.settings.resultsVisibility in ['private', 'comparative', 'shared', 'open']
+            && (!('showOtherComments' in d.settings) || d.settings.showOtherComments is bool)
             && d.settings.showRanking is bool
             && d.settings.publicationMode == 'manual'
             && d.settings.scoreScale is number && d.settings.scoreScale > 0
@@ -375,6 +376,11 @@ service cloud.firestore {
               && (o.openedAt != null || (d.counters.submitted == 0 && d.counters.waived == 0))
               && d.openedAt == request.time
               && auditedNow(classId, d.lastAuditId, 'cycle.open', cycleId))
+            // Visibilidade dos resultados: muda sem reabrir avaliações (vale na próxima publicação).
+            || (o.status in ['open', 'closed', 'published'] && d.status == o.status
+              && onlyChanged(['settings', 'lastAuditId', 'updatedAt'])
+              && d.settings.diff(o.settings).affectedKeys().hasOnly(['resultsVisibility', 'showRanking', 'showOtherComments'])
+              && auditedNow(classId, d.lastAuditId, 'cycle.visibility', cycleId))
             // Prorrogação do prazo.
             || (o.status == 'open' && d.status == 'open'
               && onlyChanged(['endAt', 'lastAuditId', 'updatedAt'])
@@ -742,12 +748,13 @@ service cloud.firestore {
           allow create: if isOwner(classId)
             && cycleData(classId, cycleId).status in ['closed', 'published']
             && request.resource.data.keys().hasOnly(['version', 'status', 'visibility', 'showRanking', 'minEvaluations',
-                 'cycleTitle', 'scoreScale', 'criteria', 'expectedResults', 'createdAt', 'createdBy', 'completedAt',
+                 'cycleTitle', 'scoreScale', 'criteria', 'expectedResults', 'showOtherComments', 'createdAt', 'createdBy', 'completedAt',
                  'endedAt', 'endReason'])
             && request.resource.data.status == 'preparing'
             && request.resource.data.version == cycleData(classId, cycleId).publicationVersion + 1
             && request.resource.data.visibility == cycleData(classId, cycleId).settings.resultsVisibility
             && request.resource.data.showRanking == cycleData(classId, cycleId).settings.showRanking
+            && request.resource.data.get('showOtherComments', true) == cycleData(classId, cycleId).settings.get('showOtherComments', true)
             && request.resource.data.minEvaluations == cycleData(classId, cycleId).settings.minEvaluationsForDisclosure
             && request.resource.data.expectedResults is int
             && request.resource.data.createdAt == request.time
@@ -785,6 +792,27 @@ service cloud.firestore {
               && request.resource.data.audienceEmails is list
               && request.resource.data.strengths is list
               && request.resource.data.improvements is list
+              && request.resource.data.version == get(pubPath(pubId)).data.version
+              && request.resource.data.createdAt == request.time;
+            allow update, delete: if false;
+          }
+
+          // Painel da turma (modo aberto): resultados de todos os projetos para alunos ativos da turma.
+          // Sem nota acadêmica, e-mails ou dados de avaliadores; imutável.
+          match /board/{projectId} {
+            allow read: if isOwner(classId)
+              || (visibleToStudents() && get(pubPath(pubId)).data.visibility == 'open');
+            allow create: if isOwner(classId)
+              && get(pubPath(pubId)).data.status == 'preparing'
+              && get(pubPath(pubId)).data.visibility == 'open'
+              && request.resource.data.keys().hasOnly(['projectId', 'projectTitle', 'teamName', 'version', 'rank',
+                   'statistics', 'criterionAverages', 'distribution', 'strengths', 'improvements', 'withheld',
+                   'byAudience', 'createdAt'])
+              && request.resource.data.projectId == projectId
+              && request.resource.data.strengths is list
+              && request.resource.data.improvements is list
+              && (get(pubPath(pubId)).data.get('showOtherComments', true) == true
+                  || (request.resource.data.strengths.size() == 0 && request.resource.data.improvements.size() == 0))
               && request.resource.data.version == get(pubPath(pubId)).data.version
               && request.resource.data.createdAt == request.time;
             allow update, delete: if false;

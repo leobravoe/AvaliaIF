@@ -1,12 +1,14 @@
+import { useState } from 'react'
 import { useParams } from 'react-router-dom'
+import { pickAudience, pickOverview } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useActor } from '../../contexts/AuthContext.tsx'
 import { useAction, useAsync } from '../../hooks/useAsync.ts'
 import { getClass, getCycle, loadPublishedResults } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
-import { AUDIENCE_LABELS, PublishedResults } from '../../components/results/ResultView.tsx'
-import { pickAudience, pickOverview } from '@avaliaif/shared'
-import { Alert, Badge, Empty, Spinner } from '../../components/ui/index.tsx'
+import { AUDIENCE_LABELS, type AudienceFilter, AudienceSelect, PublishedResults } from '../../components/results/ResultView.tsx'
+import { ClassBoard } from '../../components/results/ClassBoard.tsx'
+import { Alert, Badge, Empty, Spinner, Tabs } from '../../components/ui/index.tsx'
 import { exportPdf } from '../../utils/exporters.ts'
 import { projectReportSections } from '../../utils/projectReport.ts'
 
@@ -14,6 +16,8 @@ const StudentResultsPage = () => {
   const { classId = '', cycleId = '' } = useParams()
   const actor = useActor()
   const action = useAction()
+  const [audience, setAudience] = useState<AudienceFilter>('all')
+  const [tab, setTab] = useState('mine')
   const data = useAsync(async () => {
     const [turma, cycle] = await Promise.all([getClass(db, classId), getCycle(db, classId, cycleId)])
     if (!cycle.activePublicationId) return { turma, cycle, published: null }
@@ -25,26 +29,54 @@ const StudentResultsPage = () => {
   const { turma, cycle, published } = data.data
   const crumbs = [{ label: 'Minhas turmas', to: '/aluno' }, { label: cycle.title, to: `/aluno/turmas/${classId}/ciclos/${cycleId}` }, { label: 'Resultados' }]
   if (!published) return <><PageHeader crumbs={crumbs} title="Resultados" /><Empty title="Resultados ainda não publicados">As notas estarão disponíveis após a publicação pelo servidor.</Empty></>
-  const { publication, results, overview } = published
+  const { publication, results, overview, board } = published
+  const hasBoard = board.length > 0
+  const hasAudiences = results.some((result) => result.byAudience) || board.some((entry) => entry.byAudience) || Boolean(overview?.byAudience)
+  const activeTab = hasBoard ? tab : 'mine'
 
   return (
     <>
-      <PageHeader crumbs={crumbs} title="Meus resultados" subtitle={<>{cycle.title} — {turma.name} <Badge tone="success">Publicado · versão {publication.version}</Badge></>} />
-      {results.length === 0 && <Empty title="Nenhum resultado para você">Você não integra nenhum projeto avaliado neste ciclo.</Empty>}
-      <PublishedResults
-        results={results}
-        overview={overview}
-        criteria={publication.criteria}
-        scale={publication.scoreScale}
-        downloading={action.busy}
-        onDownloadPdf={(result, audience) => void action.run(result.projectId, () =>
-          exportPdf(
-            result.projectTitle,
-            `${cycle.title} · ${turma.name} · publicação v${publication.version}${audience === 'all' ? '' : ` · ${AUDIENCE_LABELS[audience]}`}`,
-            projectReportSections({ ...result, ...pickAudience(result, audience) }, pickOverview(overview, audience), publication.criteria, publication.scoreScale, []),
-            `${result.projectTitle}-resultado`,
-          ))}
-      />
+      <PageHeader crumbs={crumbs} title={hasBoard ? 'Resultados da turma' : 'Meus resultados'} subtitle={<>{cycle.title} — {turma.name} <Badge tone="success">Publicado · versão {publication.version}</Badge></>} />
+      {hasBoard && (
+        <div className="mb-4">
+          <Alert tone="info">Neste ciclo, os resultados de todos os projetos estão abertos à turma. Quem avaliou nunca é identificado.</Alert>
+        </div>
+      )}
+      <div className="space-y-6">
+        {hasAudiences && <AudienceSelect value={audience} onChange={setAudience} />}
+        {hasBoard && <Tabs items={[{ id: 'mine', label: 'Meu projeto' }, { id: 'all', label: 'Todos os projetos' }]} active={activeTab} onChange={setTab} />}
+        {activeTab === 'mine' && (
+          <>
+            {results.length === 0 && <Empty title="Nenhum resultado para você">Você não integra nenhum projeto avaliado neste ciclo.{hasBoard ? ' Veja os resultados da turma em "Todos os projetos".' : ''}</Empty>}
+            <PublishedResults
+              results={results}
+              overview={overview}
+              criteria={publication.criteria}
+              scale={publication.scoreScale}
+              audience={audience}
+              onAudienceChange={setAudience}
+              downloading={action.busy}
+              onDownloadPdf={(result, chosen) => void action.run(result.projectId, () =>
+                exportPdf(
+                  result.projectTitle,
+                  `${cycle.title} · ${turma.name} · publicação v${publication.version}${chosen === 'all' ? '' : ` · ${AUDIENCE_LABELS[chosen]}`}`,
+                  projectReportSections({ ...result, ...pickAudience(result, chosen) }, pickOverview(overview, chosen), publication.criteria, publication.scoreScale, []),
+                  `${result.projectTitle}-resultado`,
+                ))}
+            />
+          </>
+        )}
+        {activeTab === 'all' && (
+          <ClassBoard
+            entries={board}
+            ownProjectIds={results.map((result) => result.projectId)}
+            criteria={publication.criteria}
+            scale={publication.scoreScale}
+            overview={pickOverview(overview, audience)}
+            audience={audience}
+          />
+        )}
+      </div>
       {action.error && <div className="mt-4"><Alert tone="danger">{action.error}</Alert></div>}
     </>
   )

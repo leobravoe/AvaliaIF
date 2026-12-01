@@ -59,13 +59,13 @@ interface BarDatum {
   value: number | null
 }
 
-const ScoreBars = ({ title, description, data, max, valueLabel = 'Média' }: { title: string; description: string; data: BarDatum[]; max: number; valueLabel?: string }) => (
+const ScoreBars = ({ title, description, data, max, valueLabel = 'Média', labelChars = 18 }: { title: string; description: string; data: BarDatum[]; max: number; valueLabel?: string; labelChars?: number }) => (
   <ChartFigure title={title} description={description} table={{ headers: ['Item', valueLabel], rows: data.map((item) => [item.label, item.value]) }}>
     <ResponsiveContainer width="100%" height="100%">
-      <BarChart data={data.map((item) => ({ ...item, short: truncate(item.label) }))} layout="vertical" margin={{ left: 8, right: 16 }}>
+      <BarChart data={data.map((item) => ({ ...item, short: truncate(item.label, labelChars) }))} layout="vertical" margin={{ left: 8, right: 16 }}>
         <CartesianGrid strokeDasharray="3 3" horizontal={false} />
         <XAxis type="number" domain={[0, max]} />
-        <YAxis type="category" dataKey="short" width={120} tick={{ fontSize: 12 }} />
+        <YAxis type="category" dataKey="short" width={Math.round(labelChars * 6.6)} tick={{ fontSize: 12 }} />
         <Tooltip formatter={(value) => formatScore(Number(value))} labelFormatter={(_, payload) => payload?.[0]?.payload?.label ?? ''} />
         <Bar dataKey="value" name={valueLabel} fill={SERIES[0]} radius={[0, 4, 4, 0]} />
       </BarChart>

@@ -66,6 +66,14 @@
 | --- | --- |
 | Controle de nota com trilho de largura constante, área de toque de 44 px, marcador de 28–32 px, marcas da escala e faixas da rubrica, estado "sem nota", botões − e +; barra fixa com progresso e ações; projeto recolhível no celular; cópia local gravada com atraso | Varredura de 0 a 10 em 360, 375, 768, 1024 e 1280 px: largura do trilho, altura do bloco e posição do critério seguinte constantes, sem rolagem horizontal; toque no trilho vazio, teclado e envio completo testados. Antes: trilho variava 162–219 px no celular e a linha alternava 38/70 px |
 
+## Resultados abertos à turma (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Modo "Aberto à turma": aba "Todos os projetos" com médias de todos os projetos, tabela ordenável por critério, comparação em radar com até dois projetos e detalhes de cada trabalho; opções de classificação e de comentários dos outros; troca de visibilidade auditada sem reabrir o ciclo; seção equivalente na prévia | Testes nos emuladores (painel lido pela turma sem nota acadêmica nem avaliadores, recusado a quem é de fora e a aluno removido, imutável; sem comentários quando desligado; ausente nos outros modos; aluno não muda a visibilidade; mudança não carrega outras configurações; vale na republicação) e unitários. No navegador, desktop e 375 px: abas, destaque do próprio projeto, radar e detalhes, sem rolagem horizontal da página |
+
+Próxima pendência: escolher a visibilidade do ciclo real antes de publicar e avisar a turma nas orientações, caso use o modo aberto.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

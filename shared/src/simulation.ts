@@ -130,6 +130,7 @@ const buildPreview = (input: PreviewInput) => {
       version: 0,
       visibility: input.settings.resultsVisibility,
       showRanking: input.settings.showRanking,
+      showOtherComments: input.settings.showOtherComments,
       minEvaluations: input.settings.minEvaluationsForDisclosure,
       composition: input.settings.academicComposition,
       projects: review.projects,

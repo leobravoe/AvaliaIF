@@ -17,7 +17,7 @@ const CYCLE_STATUSES = ['draft', 'opening', 'open', 'editing', 'closed', 'publis
 const STUDENT_VISIBLE_CYCLE_STATUSES = ['open', 'editing', 'closed', 'published', 'archived'] as const
 /** Estados em que configuração e projetos podem ser alterados. */
 const EDITABLE_CYCLE_STATUSES = ['draft', 'editing'] as const
-const RESULTS_VISIBILITY = ['private', 'comparative', 'shared'] as const
+const RESULTS_VISIBILITY = ['private', 'comparative', 'shared', 'open'] as const
 
 const AUDIT_ACTIONS = [
   'cycle.open',
@@ -30,6 +30,7 @@ const AUDIT_ACTIONS = [
   'cycle.archive',
   'cycle.relax',
   'cycle.edit',
+  'cycle.visibility',
   'assignment.waive',
   'evaluation.moderate',
 ] as const
@@ -49,6 +50,7 @@ const DEFAULT_SETTINGS: CycleSettings = {
   minEvaluationsForDisclosure: 3,
   academicComposition: { enabled: false, peerWeight: 0.4, publishToStudents: false },
   publicVoting: false,
+  showOtherComments: true,
 }
 
 /** Orientação exibida ao aluno em cada critério padrão (campo "Descrição para o aluno"). */

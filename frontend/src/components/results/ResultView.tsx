@@ -106,6 +106,19 @@ const OverviewTable = ({ overview }: { overview: OverviewAudience }) => {
   )
 }
 
+/** Seletor do público considerado: todos, somente a turma ou somente o público geral. */
+const AudienceSelect = ({ value, onChange }: { value: AudienceFilter; onChange: (value: AudienceFilter) => void }) => (
+  <div className="max-w-sm">
+    <Field label="Avaliações consideradas" hint="Alunos da turma, público geral (outros alunos do IFSC) ou todos.">
+      {(id, d) => (
+        <Select id={id} aria-describedby={d} value={value} onChange={(e) => onChange(e.target.value as AudienceFilter)}>
+          {(Object.keys(AUDIENCE_LABELS) as AudienceFilter[]).map((key) => <option key={key} value={key}>{AUDIENCE_LABELS[key]}</option>)}
+        </Select>
+      )}
+    </Field>
+  </div>
+)
+
 interface PublishedResultsProps {
   results: Array<PublishedProjectResult<unknown>>
   overview: PublishedOverview<unknown> | null
@@ -113,29 +126,24 @@ interface PublishedResultsProps {
   scale: number
   onDownloadPdf?: (result: PublishedProjectResult<unknown>, audience: AudienceFilter) => void
   downloading?: string | null
+  /** Controle externo do público (quando a página tem um seletor próprio). */
+  audience?: AudienceFilter
+  onAudienceChange?: (audience: AudienceFilter) => void
 }
 
 /**
  * Resultados publicados com filtro por público ("todos", "turma", "público geral"). O filtro só
  * aparece quando o ciclo recebeu votos do público geral.
  */
-const PublishedResults = ({ results, overview, criteria, scale, onDownloadPdf, downloading }: PublishedResultsProps) => {
-  const [audience, setAudience] = useState<AudienceFilter>('all')
+const PublishedResults = ({ results, overview, criteria, scale, onDownloadPdf, downloading, audience: controlled, onAudienceChange }: PublishedResultsProps) => {
+  const [internal, setInternal] = useState<AudienceFilter>('all')
+  const audience = controlled ?? internal
+  const setAudience = onAudienceChange ?? setInternal
   const hasAudiences = results.some((result) => result.byAudience) || Boolean(overview?.byAudience)
   const shownOverview = pickOverview(overview, audience)
   return (
     <div className="space-y-6">
-      {hasAudiences && (
-        <div className="max-w-sm">
-          <Field label="Avaliações consideradas" hint="Alunos da turma, público geral (outros alunos do IFSC) ou todos.">
-            {(id, d) => (
-              <Select id={id} aria-describedby={d} value={audience} onChange={(e) => setAudience(e.target.value as AudienceFilter)}>
-                {(Object.keys(AUDIENCE_LABELS) as AudienceFilter[]).map((key) => <option key={key} value={key}>{AUDIENCE_LABELS[key]}</option>)}
-              </Select>
-            )}
-          </Field>
-        </div>
-      )}
+      {hasAudiences && controlled === undefined && <AudienceSelect value={audience} onChange={setAudience} />}
       {results.map((result) => (
         <ResultView
           key={result.projectId}
@@ -152,5 +160,5 @@ const PublishedResults = ({ results, overview, criteria, scale, onDownloadPdf, d
   )
 }
 
-export { ResultView, OverviewTable, PublishedResults, AUDIENCE_LABELS }
+export { ResultView, OverviewTable, PublishedResults, AudienceSelect, AUDIENCE_LABELS }
 export type { AudienceFilter }

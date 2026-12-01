@@ -24,6 +24,7 @@ const visibilityHelp: Record<CycleSettings['resultsVisibility'], string> = {
   private: 'Privado: cada equipe vê apenas a própria nota, gráficos e comentários.',
   comparative: 'Comparativo (recomendado): inclui a média da turma e a comparação com ela.',
   shared: 'Compartilhado: inclui também as notas dos demais projetos (sem comentários deles).',
+  open: 'Aberto à turma: todos os alunos da turma veem os resultados completos de todos os projetos e podem comparar.',
 }
 
 const ConfigTab = ({ context }: { context: CycleContext }) => {
@@ -176,10 +177,17 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
                   <option value="private">Privado</option>
                   <option value="comparative">Comparativo</option>
                   <option value="shared">Compartilhado</option>
+                  <option value="open">Aberto à turma</option>
                 </Select>
               )}
             </Field>
-            {form.settings.resultsVisibility === 'shared' && <Checkbox label="Mostrar classificação entre projetos" checked={form.settings.showRanking} onChange={(v) => setSettings('showRanking', v)} />}
+            {(form.settings.resultsVisibility === 'shared' || form.settings.resultsVisibility === 'open') && <Checkbox label="Mostrar classificação entre projetos" checked={form.settings.showRanking} onChange={(v) => setSettings('showRanking', v)} />}
+            {form.settings.resultsVisibility === 'open' && (
+              <>
+                <Checkbox label="Mostrar os comentários recebidos pelos outros projetos" hint="Com moderação e mínimo de avaliações aplicados. Desmarcado, a turma vê notas, critérios e distribuição, mas só a própria equipe lê seus comentários." checked={form.settings.showOtherComments !== false} onChange={(v) => setSettings('showOtherComments', v)} />
+                <Alert tone="pending">Privacidade: as notas{form.settings.showOtherComments !== false ? ' e os comentários' : ''} de cada equipe ficarão visíveis aos colegas da turma (nunca quem avaliou, nem a nota acadêmica). Avise os alunos nas orientações do ciclo.</Alert>
+              </>
+            )}
             <p className="text-xs text-slate-500">A identidade dos avaliadores nunca é divulgada aos autores, e a publicação é sempre manual.</p>
             <hr className="border-slate-200" />
             <Checkbox label="Compor nota acadêmica com a nota do servidor" hint="A nota entre pares continua separada da nota acadêmica." checked={form.settings.academicComposition.enabled} onChange={(v) => setSettings('academicComposition', { ...form.settings.academicComposition, enabled: v })} />

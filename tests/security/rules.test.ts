@@ -52,6 +52,8 @@ import {
   deleteProject,
   loadPublicCycle,
   savePublicEvaluation,
+  changeVisibility,
+  saveStaffGrade,
   listPublicEvaluations,
   publicEvaluationId,
 } from '../../frontend/src/services/operations.ts'
@@ -643,6 +645,67 @@ describe('votação do público geral', () => {
     expect(result.byAudience!.public!.statistics!.average).toBeCloseTo(10, 10)
     expect(JSON.stringify(result)).not.toMatch(/visitante|evaluator|pub__/)
     await assertFails(getDocs(collection(visitors[0]!.db, 'classes', classId, 'cycles', cycleId, 'publications', publicationId, 'results')))
+  })
+})
+
+describe('resultados abertos à turma', () => {
+  const finish = async (settings = {}) => {
+    const ids = await seedClass(staff, { settings })
+    for (let n = 1; n <= 30; n += 1) await submitAll(n, ids.classId, ids.cycleId, 5 + (n % 5))
+    await closeCycle(staff.db, staff, ids.classId, ids.cycleId)
+    return ids
+  }
+  const boardOf = (who: Person, classId: string, cycleId: string, pubId: string) =>
+    collection(who.db, 'classes', classId, 'cycles', cycleId, 'publications', pubId, 'board')
+
+  it('colegas veem e comparam todos os projetos; nota acadêmica e avaliadores ficam de fora', async () => {
+    const { classId, cycleId } = await finish({ resultsVisibility: 'open', showRanking: true, academicComposition: { enabled: true, peerWeight: 0.5, publishToStudents: true } })
+    await saveStaffGrade(staff.db, classId, cycleId, 'p2', 9.5, '')
+    const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+    const s = student(1)
+    const view = await loadPublishedResults(s.db, s, classId, cycleId, publicationId)
+    expect(view.board.map((entry) => entry.projectId).sort()).toEqual(['p1', 'p2', 'p3', 'p4', 'p5'])
+    expect(view.board.every((entry) => entry.rank !== null)).toBe(true)
+    expect(JSON.stringify(view.board)).not.toMatch(/academic|9\.5|audienceEmails|@aluno|evaluator/)
+    // O resultado completo (com nota acadêmica) de outra equipe continua restrito.
+    await assertFails(getDoc(doc(s.db, 'classes', classId, 'cycles', cycleId, 'publications', publicationId, 'results', 'p2')))
+    // Fora da turma, aluno removido e público geral não leem o painel.
+    await assertFails(getDocs(boardOf(person(env, 'fora9', 'fora9@aluno.ifsc.edu.br'), classId, cycleId, publicationId)))
+    await updateDoc(doc(staff.db, 'classes', classId, 'members', studentEmail(3)), { status: 'removed', updatedAt: serverTimestamp() })
+    await assertFails(getDocs(boardOf(student(3), classId, cycleId, publicationId)))
+    // Painel imutável.
+    await assertFails(updateDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId, 'publications', publicationId, 'board', 'p1'), { rank: 1 }))
+  })
+
+  it('sem comentários dos outros, o painel não os recebe nem pode recebê-los', async () => {
+    const { classId, cycleId } = await finish({ resultsVisibility: 'open', showOtherComments: false })
+    const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+    const s = student(1)
+    const view = await loadPublishedResults(s.db, s, classId, cycleId, publicationId)
+    expect(view.board.every((entry) => entry.strengths.length === 0 && entry.improvements.length === 0)).toBe(true)
+    expect(view.results[0]!.strengths.length).toBeGreaterThan(0)
+  })
+
+  it('nos outros modos não há painel; a visibilidade muda sem reabrir e vale ao republicar', async () => {
+    const { classId, cycleId } = await finish()
+    const first = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+    const s = student(1)
+    expect((await loadPublishedResults(s.db, s, classId, cycleId, first.publicationId)).board).toEqual([])
+    await assertFails(getDocs(boardOf(s, classId, cycleId, first.publicationId)))
+
+    // Aluno não muda a visibilidade; servidor muda com auditoria, sem reabrir avaliações.
+    await assertFails(changeVisibility(s.db, s, classId, cycleId, { resultsVisibility: 'open', showRanking: false, showOtherComments: true }, ''))
+    await changeVisibility(staff.db, staff, classId, cycleId, { resultsVisibility: 'open', showRanking: false, showOtherComments: true }, 'Turma pediu para comparar')
+    const cycle = await getCycle(staff.db, classId, cycleId)
+    expect(cycle.status).toBe('published')
+    expect(cycle.settings.resultsVisibility).toBe('open')
+    // A mudança não pode carregar outras configurações junto.
+    await assertFails(updateDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId), { 'settings.resultsVisibility': 'shared', 'settings.allowSelfEvaluation': true, updatedAt: serverTimestamp() }))
+
+    const second = await publishResults(staff.db, staff, classId, cycleId, { reason: 'Abrir os resultados à turma' })
+    expect((await loadPublishedResults(s.db, s, classId, cycleId, second.publicationId)).board).toHaveLength(5)
+    const audit = await getDocs(query(collection(staff.db, 'classes', classId, 'auditLogs'), where('action', '==', 'cycle.visibility')))
+    expect(audit.docs.map((item) => item.data().reason)).toEqual(['Turma pediu para comparar'])
   })
 })
 

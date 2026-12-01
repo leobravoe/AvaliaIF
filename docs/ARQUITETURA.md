@@ -25,7 +25,8 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 | `…/moderation/{evalId}`, `…/staffGrades/{projectId}`, `…/review/summary` | dono | dono | Moderação (também de votos do público geral), nota docente e apuração preliminar (RN22). |
 | `…/publications/{pubId}` | dono | dono; aluno, somente a versão ativa | `preparing` → `complete` → `superseded` ou `revoked`. |
 | `…/publications/{p}/results/{projectId}` | dono, só em `preparing` | dono; autores do projeto (`audienceEmails`) | Imutável. A lista de campos permitidos não inclui dados de avaliadores. |
-| `…/publications/{p}/overview/class` | dono, só em `preparing` | alunos da turma, exceto no modo privado | Média da turma; no modo compartilhado, notas de todos os projetos. |
+| `…/publications/{p}/overview/class` | dono, só em `preparing` | alunos da turma, exceto no modo privado | Média da turma; nos modos compartilhado e aberto, notas de todos os projetos. |
+| `…/publications/{p}/board/{projectId}` | dono, só em `preparing` e no modo aberto | dono; alunos ativos da turma, se a publicação for a ativa e o modo for aberto | Imutável. Resultado de cada projeto para comparação, sem nota acadêmica, e-mails ou avaliadores; comentários só com `showOtherComments`. |
 
 ## Estados do ciclo
 
@@ -39,6 +40,7 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 | aberto → aberto (dispensa) | +1 em `waived`, atribuição pendente passa a dispensada na mesma requisição, justificativa com 5+ caracteres, sem avaliação enviada, auditoria `assignment.waive`. |
 | aberto → aberto (flexibilização) | Só `settings.requireAllEvaluations` muda, de verdadeiro para falso, com auditoria `cycle.relax` e justificativa com 5+ caracteres. |
 | aberto → em edição | Só o estado muda, com auditoria `cycle.edit`. As avaliações dos alunos passam a ser recusadas (exigem `open`). |
+| aberto, encerrado ou publicado → mesmo estado (visibilidade) | Só `resultsVisibility`, `showRanking` e `showOtherComments` mudam em `settings`, com auditoria `cycle.visibility`. |
 | em edição → em edição ou abrindo | Configuração e projetos editáveis como no rascunho; com envios, `criteriaIds`, `criteriaMax` e `criteriaVersion` não mudam. |
 | abrindo → aberto (reabertura) | Se o ciclo já foi aberto (`openedAt`), os contadores preservam envios e dispensas válidos (`submitted + waived <= expected`), conferidos na apuração. Cancelar volta à edição sem apagar nada. |
 | aberto → encerrado | `submitted + waived == expected` quando o ciclo exige todas as avaliações; auditoria `cycle.close`. |

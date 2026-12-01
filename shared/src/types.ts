@@ -11,7 +11,8 @@ interface TimestampLike {
 
 type Role = 'staff' | 'student'
 type CycleStatus = 'draft' | 'opening' | 'open' | 'editing' | 'closed' | 'published' | 'archived'
-type ResultsVisibility = 'private' | 'comparative' | 'shared'
+/** private: só a equipe; comparative: + média da turma; shared: + médias dos projetos; open: resultados completos de todos à turma. */
+type ResultsVisibility = 'private' | 'comparative' | 'shared' | 'open'
 type ClassStatus = 'active' | 'archived'
 
 interface UserProfile<T = TimestampLike> {
@@ -88,6 +89,8 @@ interface CycleSettings {
   academicComposition: AcademicComposition
   /** Permite que qualquer aluno @aluno.ifsc.edu.br (público geral) avalie os projetos. Ausente = falso. */
   publicVoting?: boolean
+  /** Modo "aberto à turma": divulga também os comentários recebidos pelos outros projetos. Ausente = verdadeiro. */
+  showOtherComments?: boolean
 }
 
 interface CycleCounters {
@@ -253,6 +256,8 @@ interface PublicationDoc<T = TimestampLike> {
   status: 'preparing' | 'complete' | 'superseded' | 'revoked'
   visibility: ResultsVisibility
   showRanking: boolean
+  /** Presente nas publicações em modo aberto à turma. */
+  showOtherComments?: boolean
   minEvaluations: number
   cycleTitle: string
   scoreScale: number
@@ -311,6 +316,20 @@ interface PublishedOverview<T = TimestampLike> extends OverviewAudience {
   version: number
   visibility: ResultsVisibility
   byAudience?: Partial<Record<EvaluationAudience, OverviewAudience>> | null
+  createdAt: T
+}
+
+/**
+ * Resultado de um projeto no painel da turma (modo aberto à turma). Sem nota acadêmica, sem e-mails
+ * e sem dados de avaliadores; comentários só quando o servidor libera.
+ */
+interface PublishedBoardEntry<T = TimestampLike> extends AudienceResult {
+  projectId: string
+  projectTitle: string
+  teamName: string
+  version: number
+  rank: number | null
+  byAudience?: Partial<Record<EvaluationAudience, AudienceResult>> | null
   createdAt: T
 }
 
@@ -401,6 +420,7 @@ export type {
   OverviewAudience,
   PublicProjectDoc,
   PublicEvaluationDoc,
+  PublishedBoardEntry,
   AuditLogDoc,
   TemplateDoc,
 }

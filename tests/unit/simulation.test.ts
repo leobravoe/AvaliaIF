@@ -94,3 +94,35 @@ describe('votos do público geral', () => {
     expect(preview.results[0]!.byAudience).toBeNull()
   })
 })
+
+describe('painel da turma (aberto à turma)', () => {
+  const build = (settings: Partial<typeof DEFAULT_SETTINGS>) => buildPreview({
+    criteria: DEFAULT_CRITERIA,
+    criteriaVersion: 1,
+    projects,
+    assignments: plan.assignments.map((item) => ({ id: item.id, projectId: item.projectId, status: 'pending' as const })),
+    settings: { ...DEFAULT_SETTINGS, minEvaluationsForDisclosure: 3, academicComposition: { enabled: true, peerWeight: 0.5, publishToStudents: true }, ...settings },
+    evaluations: simulateEvaluations({ seed: 5, criteria: DEFAULT_CRITERIA, criteriaVersion: 1, assignments: plan.assignments }),
+    staffGrades: { p1: 9 },
+  })
+
+  it('só existe no modo aberto e traz todos os projetos sem nota acadêmica nem e-mails', () => {
+    expect(build({ resultsVisibility: 'shared' }).board).toEqual([])
+    const open = build({ resultsVisibility: 'open', showRanking: true })
+    expect(open.board.map((entry) => entry.projectId)).toEqual(['p1', 'p2', 'p3', 'p4'])
+    const serialized = JSON.stringify(open.board)
+    expect(serialized).not.toMatch(/academic|audienceEmails|@aluno|evaluator/)
+    expect(open.board.every((entry) => entry.rank !== null)).toBe(true)
+    expect(open.results[0]!.academic?.staffScore).toBe(9)
+    expect(open.overview!.projects).toHaveLength(4)
+  })
+
+  it('respeita a opção de comentários e a classificação', () => {
+    const withComments = build({ resultsVisibility: 'open' })
+    expect(withComments.board.some((entry) => entry.strengths.length > 0)).toBe(true)
+    expect(withComments.board.every((entry) => entry.rank === null)).toBe(true)
+    const without = build({ resultsVisibility: 'open', showOtherComments: false })
+    expect(without.board.every((entry) => entry.strengths.length === 0 && entry.improvements.length === 0)).toBe(true)
+    expect(without.results.some((result) => result.strengths.length > 0)).toBe(true)
+  })
+})

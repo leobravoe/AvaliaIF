@@ -71,3 +71,12 @@ O ciclo pode aceitar votos de qualquer aluno `@aluno.ifsc.edu.br` (`settings.pub
 - **Resultados:** a apuração soma os dois públicos, e a publicação guarda os recortes `byAudience` (turma e público geral), com anonimato, moderação e mínimo de divulgação em cada um. O filtro "Todos / Turma / Público geral" aparece no painel do servidor, na prévia, nos relatórios e nos resultados do aluno.
 
 Ligar ou desligar a opção num ciclo aberto exige pausá-lo para edição.
+
+## 01/12/2026 — Resultados abertos à turma
+
+A seção 12.3 da proposta prevê os modos privado, comparativo e compartilhado. Foi acrescentado o modo "Aberto à turma" (`resultsVisibility: 'open'`) para que cada aluno veja e compare os resultados de todos os projetos. A publicação passa a gravar `board/{projectId}`, uma entrada por projeto legível por qualquer aluno ativo da turma. As consequências:
+
+- **O que a turma vê:** médias, critérios, distribuição, posição (se `showRanking`) e, se `showOtherComments` (padrão ligado), os comentários já moderados, com o mínimo de divulgação aplicado.
+- **O que fica restrito:** quem avaliou, e-mails dos autores e a nota acadêmica. Esses dados continuam só em `results/{projectId}`, lido pela própria equipe.
+- **Público geral:** não lê o painel.
+- **Mudança de visibilidade:** pode ser feita com o ciclo aberto, encerrado ou publicado, sem pausar nem reabrir, com auditoria `cycle.visibility`. Só `resultsVisibility`, `showRanking` e `showOtherComments` mudam. Publicações já feitas são imutáveis, então a nova visibilidade vale a partir da próxima publicação (ou republicação).

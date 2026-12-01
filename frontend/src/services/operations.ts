@@ -35,6 +35,7 @@ import {
   type ParticipantDoc,
   type ProjectDoc,
   type PublicEvaluationDoc,
+  type PublishedBoardEntry,
   type PublicProjectDoc,
   type PublicationDoc,
   type PublishedOverview,
@@ -733,6 +734,22 @@ const relaxRequirement = async (db: Firestore, actor: Actor, classId: string, cy
   })
 }
 
+interface VisibilityInput {
+  resultsVisibility: CycleSettings['resultsVisibility']
+  showRanking: boolean
+  showOtherComments: boolean
+}
+
+/**
+ * Muda só a visibilidade dos resultados (e suas opções), sem reabrir avaliações nem tocar em
+ * critérios e notas. Com o ciclo já publicado, vale ao republicar.
+ */
+const changeVisibility = async (db: Firestore, actor: Actor, classId: string, cycleId: string, input: VisibilityInput, reason: string) =>
+  auditedTransition(db, actor, classId, cycleId, 'cycle.visibility', reason.trim(), (cycle) => {
+    if (!['open', 'closed', 'published'].includes(cycle.status)) throw new OperationError('No rascunho ou em edição, altere a visibilidade na Configuração.')
+    return { settings: { ...cycle.settings, ...input } }
+  })
+
 const archiveCycle = (db: Firestore, actor: Actor, classId: string, cycleId: string, reason: string) =>
   auditedTransition(db, actor, classId, cycleId, 'cycle.archive', reason, (cycle) => {
     if (!['draft', 'closed', 'published'].includes(cycle.status)) throw new OperationError('Encerre o ciclo antes de arquivar.')
@@ -1044,6 +1061,7 @@ const publishResults = async (db: Firestore, actor: Actor, classId: string, cycl
     status: 'preparing',
     visibility: cycle.settings.resultsVisibility,
     showRanking: cycle.settings.showRanking,
+    showOtherComments: cycle.settings.showOtherComments ?? true,
     minEvaluations: cycle.settings.minEvaluationsForDisclosure,
     cycleTitle: cycle.title,
     scoreScale: cycle.settings.scoreScale,
@@ -1061,6 +1079,7 @@ const publishResults = async (db: Firestore, actor: Actor, classId: string, cycl
       version,
       visibility: cycle.settings.resultsVisibility,
       showRanking: cycle.settings.showRanking,
+      showOtherComments: cycle.settings.showOtherComments ?? true,
       minEvaluations: cycle.settings.minEvaluationsForDisclosure,
       composition: cycle.settings.academicComposition,
       projects: review.projects,
@@ -1075,6 +1094,7 @@ const publishResults = async (db: Firestore, actor: Actor, classId: string, cycl
   const writes = [
     ...built.results.map((result) => ({ ref: doc(publication, 'results', result.projectId), data: result as unknown as Record<string, unknown> })),
     ...(built.overview ? [{ ref: doc(publication, 'overview', 'class'), data: built.overview as unknown as Record<string, unknown> }] : []),
+    ...built.board.map((entry) => ({ ref: doc(publication, 'board', entry.projectId), data: entry as unknown as Record<string, unknown> })),
   ]
   let written = 0
   for (const part of chunk(writes, 100)) {
@@ -1160,7 +1180,12 @@ const loadPublishedResults = async (db: Firestore, actor: Actor | null, classId:
     const snapshot = await getDoc(doc(publicationRef, 'overview', 'class'))
     overview = snapshot.exists() ? (snapshot.data() as PublishedOverview<Timestamp>) : null
   }
-  return { publication: pub, results, overview }
+  // Modo aberto à turma: resultados de todos os projetos (sem nota acadêmica nem e-mails).
+  const board = pub.visibility === 'open'
+    ? (await getDocs(collection(publicationRef, 'board'))).docs.map((item) => item.data() as PublishedBoardEntry<Timestamp>)
+        .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99) || a.projectTitle.localeCompare(b.projectTitle, 'pt-BR'))
+    : []
+  return { publication: pub, results, overview, board }
 }
 
 // ---------------------------------------------------------------- Modelos
@@ -1212,6 +1237,7 @@ export {
   closeCycle,
   reopenCycle,
   archiveCycle,
+  changeVisibility,
   relaxRequirement,
   listAssignments,
   listParticipants,
@@ -1242,4 +1268,4 @@ export {
   saveTemplate,
   deleteTemplate,
 }
-export type { Actor, WithId, ProjectImportItem, ClassInput, CycleConfigInput, ProjectInput, EvaluationInput, ImportSummary }
+export type { VisibilityInput, Actor, WithId, ProjectImportItem, ClassInput, CycleConfigInput, ProjectInput, EvaluationInput, ImportSummary }
