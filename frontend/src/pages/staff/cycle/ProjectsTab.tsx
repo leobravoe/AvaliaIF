@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Download, ExternalLink, Pencil, Plus, QrCode, Trash2, Upload } from 'lucide-react'
-import { parseProjects, projectsToCsv } from '@avaliaif/shared'
+import { parseProjects, planProjectSync, projectsToCsv } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useAction } from '../../../hooks/useAsync.ts'
 import { type ProjectInput, deleteProject, importProjects, saveProject } from '../../../services/operations.ts'
@@ -71,17 +71,17 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
   const result = useMemo(() => (text.trim() ? parseProjects(text, roster, projects.map((project) => project.id)) : null), [text, roster, projects])
   const errors = result?.issues.filter((issue) => issue.severity === 'error') ?? []
   const warnings = result?.issues.filter((issue) => issue.severity === 'warning') ?? []
-  const existingTitles = new Set(projects.map((project) => project.title.trim().toLowerCase()))
+  const [removeMissing, setRemoveMissing] = useState(true)
+  const plan = useMemo(() => (result ? planProjectSync(projects, result.projects) : null), [result, projects])
   const assigned = new Set(result?.projects.flatMap((project) => project.members.map((member) => member.email)) ?? [])
   const leftOut = roster.filter((person) => !assigned.has(person.email))
-  const isUpdate = (title: string) => existingTitles.has(title.trim().toLowerCase())
 
   return (
     <Modal title="Importar projetos" open={open} onClose={onClose} footer={
       <>
         <Button variant="secondary" onClick={onClose}>Cancelar</Button>
         <Button busy={action.busy === 'import'} disabled={!result || result.projects.length === 0 || errors.length > 0} onClick={() => result && void action.run('import', async () => {
-          await importProjects(db, classId, cycleId, result.projects)
+          await importProjects(db, classId, cycleId, result.projects, { removeMissing })
           setText('')
           onClose()
           await context.reload()
@@ -91,7 +91,7 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
       <div className="space-y-3 text-sm">
         <p className="text-slate-600">
           Cole as linhas de uma planilha (uma coluna com <em>Grupo A - Título</em> e outra com os nomes) ou um CSV com cabeçalho <code>titulo, equipe, ordem, integrantes</code> e, opcionalmente, <code>descricao, repositorio, aplicacao, video</code>.
-          Integrantes podem ser e-mails ou nomes, separados por quebra de linha ou ponto e vírgula. Projetos com o mesmo título são atualizados, não duplicados.
+          Integrantes podem ser e-mails ou nomes, separados por quebra de linha ou ponto e vírgula. Reimportar a planilha corrigida atualiza os projetos de mesmo título (ou da mesma equipe) e, se marcado, exclui os que não estão mais nela.
         </p>
         <Field label="Projetos">{(id) => <Textarea id={id} rows={7} value={text} placeholder={IMPORT_EXAMPLE} onChange={(e) => setText(e.target.value)} />}</Field>
         <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-brand-700">
@@ -109,17 +109,23 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
             <table className="w-full text-left">
               <thead><tr className="text-slate-600"><th className="py-1 pr-2">Projeto</th><th className="pr-2">Equipe</th><th className="pr-2">Integrantes</th><th>Ação</th></tr></thead>
               <tbody>
-                {result.projects.map((project) => (
+                {result.projects.map((project, index) => (
                   <tr key={project.id} className="border-t border-slate-100 align-top">
                     <td className="py-1 pr-2 font-medium">{project.order}. {project.title}</td>
                     <td className="pr-2">{project.teamName || '—'}</td>
                     <td className="pr-2">{project.members.map((member) => <span key={member.email} className={member.approximate ? 'block text-amber-800' : 'block'}>{member.name}{member.approximate ? ' *' : ''}</span>)}</td>
-                    <td><Badge tone={isUpdate(project.title) ? 'pending' : 'success'}>{isUpdate(project.title) ? 'Atualizar' : 'Novo'}</Badge></td>
+                    <td><Badge tone={plan?.targets[index]?.existing ? 'pending' : 'success'}>{plan?.targets[index]?.existing ? 'Atualizar' : 'Novo'}</Badge></td>
                   </tr>
                 ))}
               </tbody>
             </table>
             {result.projects.some((project) => project.members.some((member) => member.approximate)) && <p className="mt-1 text-xs text-amber-800">* associado por semelhança de nome.</p>}
+          </div>
+        )}
+        {plan && plan.missing.length > 0 && (
+          <div className="rounded-lg border border-red-200 bg-red-50 p-3">
+            <Checkbox label={`Excluir ${plan.missing.length} projeto(s) do ciclo que não estão na lista`} hint="Deixa o ciclo exatamente igual à planilha." checked={removeMissing} onChange={setRemoveMissing} />
+            <p className="mt-1 text-xs text-red-800">{plan.missing.map((project) => project.title).join(', ')}</p>
           </div>
         )}
         {result && leftOut.length > 0 && <Alert tone="info" title={`${leftOut.length} alunos ativos sem projeto nesta lista`}>{leftOut.map((person) => person.name).join(', ')}</Alert>}

@@ -51,6 +51,8 @@ import {
   criteriaIndex,
   normalizeEmail,
   planOpening,
+  planProjectSync,
+  planRosterSync,
   roleForEmail,
   validateCycleConfig,
 } from '@avaliaif/shared'
@@ -168,38 +170,40 @@ interface ImportSummary {
   updated: string[]
   reactivated: string[]
   unchanged: string[]
+  removed: string[]
 }
 
 /**
- * Inclui ou atualiza alunos pela chave do e-mail. Reimportar a mesma lista não duplica
- * matrículas nem altera a data de inclusão; alunos removidos voltam a ficar ativos.
+ * Sincroniza a turma com a lista pela chave do e-mail. Reimportar não duplica matrículas nem
+ * altera a data de inclusão; alunos removidos voltam a ficar ativos. Com `removeMissing`, quem
+ * está ativo e não aparece na lista passa a "removido" (o registro é mantido). Ciclos já abertos
+ * não mudam: eles usam o próprio retrato de participantes.
  */
-const importMembers = async (db: Firestore, classId: string, entries: RosterEntry[]): Promise<ImportSummary> => {
-  const existing = new Map((await listMembers(db, classId)).map((member) => [member.email, member]))
-  const summary: ImportSummary = { added: [], updated: [], reactivated: [], unchanged: [] }
-  const writes: Array<{ email: string; data: Record<string, unknown> }> = []
-  for (const entry of entries) {
-    const email = normalizeEmail(entry.email)
-    const current = existing.get(email)
-    const name = entry.name || current?.name || ''
-    const studentNumber = entry.studentNumber || current?.studentNumber || ''
-    if (!current) {
-      summary.added.push(email)
-      writes.push({ email, data: { classId, email, name, studentNumber, status: 'active', addedAt: serverTimestamp(), updatedAt: serverTimestamp() } })
-    } else if (current.status === 'removed' || current.name !== name || current.studentNumber !== studentNumber) {
-      if (current.status === 'removed') summary.reactivated.push(email)
-      else summary.updated.push(email)
-      writes.push({ email, data: { classId, email, name, studentNumber, status: 'active', addedAt: current.addedAt, updatedAt: serverTimestamp() } })
-    } else {
-      summary.unchanged.push(email)
-    }
-  }
+const importMembers = async (db: Firestore, classId: string, entries: RosterEntry[], options: { removeMissing?: boolean } = {}): Promise<ImportSummary> => {
+  const existing = await listMembers(db, classId)
+  const byEmail = new Map(existing.map((member) => [member.email, member]))
+  const plan = planRosterSync(existing, entries)
+  const writes: Array<{ email: string; data: Record<string, unknown> }> = [
+    ...plan.added.map((entry) => ({ email: entry.email, data: { classId, ...entry, status: 'active', addedAt: serverTimestamp(), updatedAt: serverTimestamp() } })),
+    ...[...plan.updated, ...plan.reactivated].map((entry) => ({ email: entry.email, data: { classId, ...entry, status: 'active', addedAt: byEmail.get(entry.email)!.addedAt, updatedAt: serverTimestamp() } })),
+    ...(options.removeMissing ? plan.missing : []).map((member) => ({ email: member.email, data: { status: 'removed', updatedAt: serverTimestamp() }, merge: true })),
+  ]
   for (const part of chunk(writes, WRITE_BATCH_LIMIT)) {
     const batch = writeBatch(db)
-    for (const write of part) batch.set(doc(db, 'classes', classId, 'members', write.email), write.data)
+    for (const write of part) {
+      const ref = doc(db, 'classes', classId, 'members', write.email)
+      if ('merge' in write) batch.update(ref, write.data)
+      else batch.set(ref, write.data)
+    }
     await batch.commit()
   }
-  return summary
+  return {
+    added: plan.added.map((entry) => entry.email),
+    updated: plan.updated.map((entry) => entry.email),
+    reactivated: plan.reactivated.map((entry) => entry.email),
+    unchanged: plan.unchanged.map((entry) => entry.email),
+    removed: options.removeMissing ? plan.missing.map((member) => member.email) : [],
+  }
 }
 
 const setMemberStatus = async (db: Firestore, classId: string, email: string, status: 'active' | 'removed') => {
@@ -333,39 +337,53 @@ interface ProjectImportItem {
 }
 
 /**
- * Grava vários projetos de uma vez, num único lote. Um projeto com o mesmo título de um já
- * cadastrado é atualizado (mantém id e data de criação); reimportar não duplica projetos.
+ * Sincroniza os projetos do ciclo (em rascunho) com a lista. Cada linha atualiza o projeto de
+ * mesmo título ou, se o título mudou, o da mesma equipe, mantendo id e data de criação. Com
+ * `removeMissing`, projetos que não estão na lista são excluídos. Reimportar a planilha corrigida
+ * deixa o ciclo exatamente igual a ela.
  */
-const importProjects = async (db: Firestore, classId: string, cycleId: string, items: Array<ProjectImportItem & { id: string }>) => {
+const importProjects = async (
+  db: Firestore,
+  classId: string,
+  cycleId: string,
+  items: Array<ProjectImportItem & { id: string }>,
+  options: { removeMissing?: boolean } = {},
+) => {
   const existing = await listProjects(db, classId, cycleId)
-  const byTitle = new Map(existing.map((project) => [project.title.trim().toLowerCase(), project]))
-  const summary = { created: 0, updated: 0 }
-  for (const part of chunk(items)) {
+  const byId = new Map(existing.map((project) => [project.id, project]))
+  const plan = planProjectSync(existing, items)
+  const operations: Array<(batch: ReturnType<typeof writeBatch>) => void> = items.map((item, index) => (batch) => {
+    const target = plan.targets[index]!
+    const current = byId.get(target.id)
+    batch.set(doc(db, 'classes', classId, 'cycles', cycleId, 'projects', target.id), {
+      title: item.title.trim(),
+      description: item.description || current?.description || '',
+      teamName: item.teamName,
+      memberEmails: item.members.map((member) => normalizeEmail(member.email)),
+      memberNames: item.members.map((member) => member.name || member.email),
+      imageUrl: current?.imageUrl ?? '',
+      repositoryUrl: item.repositoryUrl || current?.repositoryUrl || '',
+      applicationUrl: item.applicationUrl || current?.applicationUrl || '',
+      videoUrl: item.videoUrl || current?.videoUrl || '',
+      instructions: current?.instructions ?? '',
+      order: item.order,
+      createdAt: current?.createdAt ?? serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    })
+  })
+  if (options.removeMissing) {
+    for (const project of plan.missing) operations.push((batch) => batch.delete(doc(db, 'classes', classId, 'cycles', cycleId, 'projects', project.id)))
+  }
+  for (const part of chunk(operations)) {
     const batch = writeBatch(db)
-    for (const item of part) {
-      const current = byTitle.get(item.title.trim().toLowerCase())
-      const id = current?.id ?? item.id
-      batch.set(doc(db, 'classes', classId, 'cycles', cycleId, 'projects', id), {
-        title: item.title.trim(),
-        description: item.description || current?.description || '',
-        teamName: item.teamName,
-        memberEmails: item.members.map((member) => normalizeEmail(member.email)),
-        memberNames: item.members.map((member) => member.name || member.email),
-        imageUrl: current?.imageUrl ?? '',
-        repositoryUrl: item.repositoryUrl || current?.repositoryUrl || '',
-        applicationUrl: item.applicationUrl || current?.applicationUrl || '',
-        videoUrl: item.videoUrl || current?.videoUrl || '',
-        instructions: current?.instructions ?? '',
-        order: item.order,
-        createdAt: current?.createdAt ?? serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      })
-      if (current) summary.updated += 1
-      else summary.created += 1
-    }
+    for (const operation of part) operation(batch)
     await batch.commit()
   }
-  return summary
+  return {
+    created: plan.targets.filter((target) => !target.existing).length,
+    updated: plan.targets.filter((target) => target.existing).length,
+    removed: options.removeMissing ? plan.missing.length : 0,
+  }
 }
 
 /** Duplica a configuração e os projetos de um ciclo como novo rascunho, na mesma turma ou em outra. */

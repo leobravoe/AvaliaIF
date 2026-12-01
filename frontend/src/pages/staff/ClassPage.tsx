@@ -11,6 +11,7 @@ import {
   isStudentEmail,
   normalizeEmail,
   parseRoster,
+  planRosterSync,
 } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useActor } from '../../contexts/AuthContext.tsx'
@@ -43,17 +44,17 @@ const MembersTab = ({ classId }: { classId: string }) => {
   const [text, setText] = useState('')
   const [summary, setSummary] = useState<ImportSummary | null>(null)
   const [filter, setFilter] = useState('')
+  const [removeMissing, setRemoveMissing] = useState(true)
   const preview = useMemo(() => (text.trim() ? parseRoster(text) : null), [text])
-  const existing = new Map((members.data ?? []).map((member) => [member.email, member]))
+  const plan = useMemo(() => (preview ? planRosterSync(members.data ?? [], preview.entries) : null), [preview, members.data])
   const classify = (entry: RosterEntry) => {
-    const current = existing.get(entry.email)
-    if (!current) return { label: 'Novo', tone: 'success' as const }
-    if (current.status === 'removed') return { label: 'Reativar', tone: 'info' as const }
-    if ((entry.name && entry.name !== current.name) || (entry.studentNumber && entry.studentNumber !== current.studentNumber)) return { label: 'Atualizar', tone: 'pending' as const }
+    if (plan?.added.some((item) => item.email === entry.email)) return { label: 'Novo', tone: 'success' as const }
+    if (plan?.reactivated.some((item) => item.email === entry.email)) return { label: 'Reativar', tone: 'info' as const }
+    if (plan?.updated.some((item) => item.email === entry.email)) return { label: 'Atualizar', tone: 'pending' as const }
     return { label: 'Sem alteração', tone: 'neutral' as const }
   }
-  const runImport = (entries: RosterEntry[]) => action.run('import', async () => {
-    const result = await importMembers(db, classId, entries)
+  const runImport = (entries: RosterEntry[], sync = false) => action.run('import', async () => {
+    const result = await importMembers(db, classId, entries, { removeMissing: sync })
     setSummary(result)
     setText('')
     setSingle({ email: '', name: '' })
@@ -78,7 +79,7 @@ const MembersTab = ({ classId }: { classId: string }) => {
           </form>
         </Card>
         <Card title="Colar lista ou importar CSV">
-          <p className="mb-3 text-sm text-slate-600">Um e-mail por linha, ou CSV com cabeçalho contendo <code>email</code> e, opcionalmente, <code>nome</code> e <code>matricula</code>. Reimportar a mesma lista não cria duplicatas.</p>
+          <p className="mb-3 text-sm text-slate-600">Um e-mail por linha, ou CSV com cabeçalho contendo <code>email</code> e, opcionalmente, <code>nome</code> e <code>matricula</code>. Reimportar a lista corrigida atualiza nomes e matrículas, inclui quem falta e, se marcado, remove quem saiu — sem criar duplicatas.</p>
           <Field label="Lista">{(id) => <Textarea id={id} rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder={'email,nome,matricula\nana@aluno.ifsc.edu.br,Ana Souza,2026001'} />}</Field>
           <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-brand-700">
             <Upload className="size-4" aria-hidden /> Escolher arquivo CSV
@@ -108,8 +109,14 @@ const MembersTab = ({ classId }: { classId: string }) => {
                 </tbody>
               </table>
             </div>
+            {plan && plan.missing.length > 0 && (
+              <div className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3">
+                <Checkbox label={`Remover da turma ${plan.missing.length} aluno(s) que não estão na lista`} hint="O registro é mantido e pode ser reativado. Ciclos já abertos não mudam." checked={removeMissing} onChange={setRemoveMissing} />
+                <p className="mt-1 text-xs text-red-800">{plan.missing.map((member) => member.name || member.email).join(', ')}</p>
+              </div>
+            )}
             <div className="mt-3 flex gap-2">
-              <Button busy={action.busy === 'import'} disabled={preview.entries.length === 0} onClick={() => void runImport(preview.entries)}>Confirmar importação</Button>
+              <Button busy={action.busy === 'import'} disabled={preview.entries.length === 0} onClick={() => void runImport(preview.entries, removeMissing)}>Confirmar importação</Button>
               <Button variant="secondary" onClick={() => setText('')}>Descartar</Button>
             </div>
           </Card>
@@ -117,7 +124,7 @@ const MembersTab = ({ classId }: { classId: string }) => {
         {action.error && <Alert tone="danger">{action.error}</Alert>}
         {summary && (
           <Alert tone="success" title="Importação concluída">
-            {summary.added.length} incluídos, {summary.updated.length} atualizados, {summary.reactivated.length} reativados, {summary.unchanged.length} sem alteração.
+            {summary.added.length} incluídos, {summary.updated.length} atualizados, {summary.reactivated.length} reativados, {summary.removed.length} removidos, {summary.unchanged.length} sem alteração.
           </Alert>
         )}
       </div>

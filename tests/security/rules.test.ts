@@ -585,6 +585,32 @@ describe('importação de projetos', () => {
     await assertFails(importProjects(otherStaff.db, classId, cycleId, [item('Intruso', 1)]))
   })
 
+  it('reimportar a lista corrigida deixa projetos e turma iguais a ela', async () => {
+    const { classId, cycleId } = await seedClass(staff, { open: false })
+    const item = (id: string, title: string, teamName: string, emails: string[]) => ({
+      id, title, teamName, order: 1, description: '', repositoryUrl: '', applicationUrl: '', videoUrl: '',
+      members: emails.map((email) => ({ email, name: email })),
+    })
+    // Projeto 1 renomeado (casa pela equipe), Projeto 2 mantido, os demais saem.
+    const summary = await importProjects(staff.db, classId, cycleId, [
+      item('renomeado', 'Renomeado', 'Equipe 01', teams[0]!),
+      item('projeto-2', 'Projeto 2', 'Equipe 02', teams[1]!),
+    ], { removeMissing: true })
+    expect(summary).toEqual({ created: 0, updated: 2, removed: 3 })
+    const after = await listProjects(staff.db, classId, cycleId)
+    expect(after.map((p) => [p.id, p.title]).sort()).toEqual([['p1', 'Renomeado'], ['p2', 'Projeto 2']])
+
+    const roster = teams.flat().slice(0, 28).map((email) => ({ email, name: '', studentNumber: '' }))
+    const result = await importMembers(staff.db, classId, roster, { removeMissing: true })
+    expect(result.removed).toEqual([studentEmail(29), studentEmail(30)])
+    const members = await getDocs(collection(staff.db, 'classes', classId, 'members'))
+    expect(members.size).toBe(30)
+    expect(members.docs.filter((d) => d.data().status === 'active')).toHaveLength(28)
+    // Nomes preservados quando a lista vem sem eles.
+    expect(members.docs.find((d) => d.id === studentEmail(1))!.data().name).toBe('Aluno 1')
+    await assertFails(importMembers(otherStaff.db, classId, roster, { removeMissing: true }))
+  })
+
   it('não altera projetos depois de aberto o ciclo', async () => {
     const { classId, cycleId } = await seedClass(staff)
     await assertFails(importProjects(staff.db, classId, cycleId, [{

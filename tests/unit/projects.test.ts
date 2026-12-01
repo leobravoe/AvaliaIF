@@ -70,3 +70,38 @@ describe('importação de projetos', () => {
     expect(parseDelimited('a,"b, ""c""",d')[0]!.cells).toEqual(['a', 'b, "c"', 'd'])
   })
 })
+
+describe('reimportação sincronizada', () => {
+  it('casa por título, depois por equipe, e lista o que sobrou', async () => {
+    const { planProjectSync } = await import('@avaliaif/shared')
+    const existing = [
+      { id: 'old-kiri', title: 'Old Kiri', teamName: 'Grupo A' },
+      { id: 'velho', title: 'Nome antigo', teamName: 'Grupo B' },
+      { id: 'sobra', title: 'Projeto de teste', teamName: '' },
+    ]
+    const plan = planProjectSync(existing, [
+      { id: 'old-kiri', title: 'old kiri', teamName: 'Grupo A' },
+      { id: 'nextage', title: 'Nextage', teamName: 'Grupo B' },
+      { id: 'old-kiri', title: 'Outro', teamName: 'Grupo Z' },
+    ])
+    expect(plan.targets).toEqual([{ id: 'old-kiri', existing: true }, { id: 'velho', existing: true }, { id: 'old-kiri-2', existing: false }])
+    expect(plan.missing.map((p) => p.id)).toEqual(['sobra'])
+  })
+
+  it('classifica a lista de alunos e aponta quem saiu', async () => {
+    const { planRosterSync } = await import('@avaliaif/shared')
+    const plan = planRosterSync([
+      { email: 'a@aluno.ifsc.edu.br', name: 'A', studentNumber: '1', status: 'active' },
+      { email: 'b@aluno.ifsc.edu.br', name: 'B', studentNumber: '', status: 'removed' },
+      { email: 'c@aluno.ifsc.edu.br', name: 'C', studentNumber: '', status: 'active' },
+      { email: 'd@aluno.ifsc.edu.br', name: 'D', studentNumber: '', status: 'active' },
+    ], [
+      { email: 'A@aluno.ifsc.edu.br', name: '', studentNumber: '' },
+      { email: 'b@aluno.ifsc.edu.br', name: 'B', studentNumber: '' },
+      { email: 'c@aluno.ifsc.edu.br', name: 'Carla', studentNumber: '' },
+      { email: 'e@aluno.ifsc.edu.br', name: 'E', studentNumber: '' },
+    ])
+    expect([plan.unchanged, plan.reactivated, plan.updated, plan.added].map((list) => list.map((e) => e.email[0]))).toEqual([['a'], ['b'], ['c'], ['e']])
+    expect(plan.missing.map((m) => m.email)).toEqual(['d@aluno.ifsc.edu.br'])
+  })
+})

@@ -145,5 +145,40 @@ const parseRoster = (text: string): RosterParseResult => {
   return result
 }
 
-export { normalizeEmail, domainOf, roleForEmail, isStudentEmail, parseRoster, splitCsvLine }
-export type { RosterEntry, RosterParseResult }
+interface ExistingMember {
+  email: string
+  name: string
+  studentNumber: string
+  status: 'active' | 'removed'
+}
+
+interface RosterSyncPlan {
+  added: RosterEntry[]
+  updated: RosterEntry[]
+  reactivated: RosterEntry[]
+  unchanged: RosterEntry[]
+  /** Alunos ativos que não estão na lista; só são removidos quando a sincronização é pedida. */
+  missing: ExistingMember[]
+}
+
+/** Compara a lista importada com a turma. Mantém nome e matrícula atuais quando a lista vem sem eles. */
+const planRosterSync = (existing: ExistingMember[], entries: RosterEntry[]): RosterSyncPlan => {
+  const current = new Map(existing.map((member) => [normalizeEmail(member.email), member]))
+  const plan: RosterSyncPlan = { added: [], updated: [], reactivated: [], unchanged: [], missing: [] }
+  const listed = new Set<string>()
+  for (const raw of entries) {
+    const email = normalizeEmail(raw.email)
+    listed.add(email)
+    const member = current.get(email)
+    const entry = { email, name: raw.name || member?.name || '', studentNumber: raw.studentNumber || member?.studentNumber || '' }
+    if (!member) plan.added.push(entry)
+    else if (member.status === 'removed') plan.reactivated.push(entry)
+    else if (member.name !== entry.name || member.studentNumber !== entry.studentNumber) plan.updated.push(entry)
+    else plan.unchanged.push(entry)
+  }
+  plan.missing = existing.filter((member) => member.status === 'active' && !listed.has(normalizeEmail(member.email)))
+  return plan
+}
+
+export { planRosterSync, normalizeEmail, domainOf, roleForEmail, isStudentEmail, parseRoster, splitCsvLine }
+export type { RosterEntry, RosterParseResult, ExistingMember, RosterSyncPlan }

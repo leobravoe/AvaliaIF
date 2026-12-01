@@ -242,6 +242,55 @@ const parseProjects = (text: string, roster: RosterPerson[], existingIds: Iterab
   return { projects, issues }
 }
 
+interface ExistingProject {
+  id: string
+  title: string
+  teamName: string
+}
+
+interface ProjectSyncPlan {
+  /** Para cada projeto importado (na mesma ordem), o id do projeto existente que ele substitui. */
+  targets: Array<{ id: string; existing: boolean }>
+  /** Projetos cadastrados que não estão na lista. */
+  missing: ExistingProject[]
+}
+
+const key = (value: string) => simplify(value)
+
+/**
+ * Decide o que a reimportação faz: cada linha atualiza o projeto de mesmo título ou, se o título
+ * mudou, o de mesma equipe; o que sobrar no ciclo e não estiver na lista é listado em `missing`.
+ * Assim, reimportar a planilha corrigida deixa o ciclo exatamente igual a ela.
+ */
+const planProjectSync = (existing: ExistingProject[], imported: Array<{ id: string; title: string; teamName: string }>): ProjectSyncPlan => {
+  const free = new Map(existing.map((project) => [project.id, project]))
+  const take = (predicate: (project: ExistingProject) => boolean) => {
+    const found = [...free.values()].filter(predicate)
+    if (found.length !== 1) return null
+    free.delete(found[0]!.id)
+    return found[0]!
+  }
+  const targets: Array<{ id: string; existing: boolean } | null> = imported.map(() => null)
+  imported.forEach((item, i) => {
+    const match = take((project) => key(project.title) === key(item.title))
+    if (match) targets[i] = { id: match.id, existing: true }
+  })
+  imported.forEach((item, i) => {
+    if (targets[i] || !item.teamName) return
+    const match = take((project) => project.teamName !== '' && key(project.teamName) === key(item.teamName))
+    if (match) targets[i] = { id: match.id, existing: true }
+  })
+  const used = new Set([...existing.map((project) => project.id)])
+  const result = targets.map((target, i) => {
+    if (target) return target
+    let id = imported[i]!.id
+    for (let n = 2; used.has(id); n += 1) id = `${imported[i]!.id}-${n}`
+    used.add(id)
+    return { id, existing: false }
+  })
+  return { targets: result, missing: [...free.values()] }
+}
+
 /** CSV de projetos no formato aceito pela importação, com integrantes por e-mail. */
 const projectsToCsv = (projects: Array<{ title: string; teamName: string; order: number; memberEmails: string[] }>): string => {
   const quote = (value: string) => (/[",\n;]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
@@ -249,5 +298,5 @@ const projectsToCsv = (projects: Array<{ title: string; teamName: string; order:
   return ['titulo,equipe,ordem,integrantes', ...lines].join('\r\n') + '\r\n'
 }
 
-export { parseDelimited, parseProjects, matchByName, projectsToCsv, splitGroupTitle }
-export type { RosterPerson, ImportedMember, ImportedProject, ProjectImportIssue, ProjectImportResult }
+export { parseDelimited, parseProjects, matchByName, projectsToCsv, splitGroupTitle, planProjectSync }
+export type { ExistingProject, ProjectSyncPlan, RosterPerson, ImportedMember, ImportedProject, ProjectImportIssue, ProjectImportResult }
