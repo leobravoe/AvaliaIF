@@ -108,6 +108,8 @@ Próxima pendência: no ciclo real, pausar para edição (se estiver aberto), re
 | --- | --- |
 | Importar do SIGAA por cópia: selecionar a lista do meio da página Participantes, Ctrl + C e Ctrl + V no campo do cartão; placeholders explicativos nos campos de alunos e de projetos; vídeo novo com o mouse animado (seleção arrastada de "Professores" ao último aluno, cópia, colagem e confirmação); PDF e `pdfjs-dist` removidos | Unitários com texto fictício no formato copiado (dois cartões por linha, texto da foto, situação entre parênteses, rótulo e valor em células separadas, repetido, sem usuário). Com a cópia real da turma, fora do repositório: 31 de 31 alunos, total 31 conferido, e-mails, nomes e matrículas iguais ao cadastro. No navegador, com emuladores: colagem, prévia e importação de 8 alunos fictícios |
 
+Ajuste: o vídeo de "Importar projetos" também foi regravado com o mouse animado (clique em "Grupo", seleção arrastada até a última categoria, cópia, colagem, prévia e importação), com os nomes da planilha borrados e alunos fictícios no AvaliaIF.
+
 ## Endereços limpos e abas na URL (01/12/2026)
 
 | Entrega | Verificação |
