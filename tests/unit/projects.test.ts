@@ -15,19 +15,19 @@ const roster = [
 ]
 
 describe('importação de projetos', () => {
-  it('lê colunas coladas de planilha com nomes em várias linhas e erros de digitação', () => {
+  it('lê colunas coladas de planilha com nomes iguais ao cadastro, sem considerar acentos e maiúsculas', () => {
     const pasted = [
       'Grupo A - Old Kiri\t"Ana Paula Souza',
-      'Bruno Kumineck',
+      'BRUNO KUMINEK',
       'Carla Gonçalves Prado"',
-      'Grupo B - Nextage\t"João Victor Ramos',
-      'Maria Eduarda dos Santos Schaefer ',
-      'Pedro Knebel"',
-      'Grupo C - Capas Vivas\t"Lia Mara Reis',
-      'João Marcelo Thains Lima"',
+      'Grupo B - Nextage\t"Joao Vitor Ramos',
+      'Maria Eduarda dos Santos Schafer ',
+      'Pedro Knebel Canabarro"',
+      'Grupo C - Capas Vivas\t"lia mafra reis',
+      'João  Marcelo Thaines Lima"',
     ].join('\n')
     const result = parseProjects(pasted, roster)
-    expect(result.issues.filter((issue) => issue.severity === 'error')).toEqual([])
+    expect(result.issues).toEqual([])
     expect(result.projects.map((p) => [p.teamName, p.title, p.order])).toEqual([
       ['Grupo A', 'Old Kiri', 1],
       ['Grupo B', 'Nextage', 2],
@@ -38,9 +38,17 @@ describe('importação de projetos', () => {
       ['joao.v@aluno.ifsc.edu.br', 'maria.s@aluno.ifsc.edu.br', 'pedro.k@aluno.ifsc.edu.br'],
       ['lia.m@aluno.ifsc.edu.br', 'joao.m@aluno.ifsc.edu.br'],
     ])
-    // Associações aproximadas aparecem como avisos para conferência.
-    expect(result.issues.filter((issue) => issue.severity === 'warning').length).toBeGreaterThanOrEqual(4)
-    expect(result.projects[0]!.members[0]!.approximate).toBe(false)
+  })
+
+  it('recusa nome diferente do cadastro e mostra o nome cadastrado para corrigir', () => {
+    const pasted = ['Grupo A - Old Kiri\t"Bruno Kumineck', 'Pedro Knebel', 'Lia Mara Reis', 'Fulano Inexistente"'].join('\n')
+    const errors = parseProjects(pasted, roster).issues.filter((issue) => issue.severity === 'error').map((issue) => issue.message)
+    expect(errors).toEqual([
+      '"Bruno Kumineck" não está na turma com esse nome. No cadastro: "Bruno Kuminek". Corrija a planilha.',
+      '"Pedro Knebel" não está na turma com esse nome. No cadastro: "Pedro Knebel Canabarro". Corrija a planilha.',
+      '"Lia Mara Reis" não está na turma com esse nome. No cadastro: "Lia Mafra Reis". Corrija a planilha.',
+      '"Fulano Inexistente" não está entre os alunos ativos da turma.',
+    ])
   })
 
   it('ignora a linha de título copiada da planilha e aceita nomes em células ou linhas separadas', () => {
@@ -55,13 +63,13 @@ describe('importação de projetos', () => {
       expect(result.projects.map((p) => p.members.map((m) => m.email))).toEqual(expected)
     }
     // Google Planilhas: título "Grupos" com a segunda célula vazia e nomes numa célula com quebras de linha.
-    read(['Grupos\t', 'Grupo A - Old Kiri\t"Ana Paula Souza', 'Bruno Kumineck"', 'Grupo B - Nextage\t"João Victor Ramos', 'Pedro Knebel"'].join('\n'))
+    read(['Grupos\t', 'Grupo A - Old Kiri\t"Ana Paula Souza', 'Bruno Kuminek"', 'Grupo B - Nextage\t"João Vitor Ramos', 'Pedro Knebel Canabarro"'].join('\n'))
     // Cabeçalho com duas colunas e um nome por célula na mesma linha.
-    read(['Grupos e nome dos trabalhos\tIntegrantes', 'Grupo A - Old Kiri\tAna Paula Souza\tBruno Kumineck', 'Grupo B - Nextage\tJoão Victor Ramos\t\tPedro Knebel'].join('\n'))
+    read(['Grupos e nome dos trabalhos\tIntegrantes', 'Grupo A - Old Kiri\tAna Paula Souza\tBruno Kuminek', 'Grupo B - Nextage\tJoão Vitor Ramos\t\tPedro Knebel Canabarro'].join('\n'))
     // Célula do grupo mesclada: as linhas seguintes chegam com a primeira célula vazia.
-    read(['Grupo A - Old Kiri\tAna Paula Souza', '\tBruno Kumineck', 'Grupo B - Nextage\tJoão Victor Ramos', '\tPedro Knebel', '\t'].join('\r\n'))
+    read(['Grupo A - Old Kiri\tAna Paula Souza', '\tBruno Kuminek', 'Grupo B - Nextage\tJoão Vitor Ramos', '\tPedro Knebel Canabarro', '\t'].join('\r\n'))
     // Linhas reservadas ("Grupo I", "Grupo J") sem título nem nomes são ignoradas.
-    read(['Grupos\t', 'Grupo A - Old Kiri\t"Ana Paula Souza', 'Bruno Kumineck"', 'Grupo B - Nextage\t"João Victor Ramos', 'Pedro Knebel"', 'Grupo I\t', 'Grupo J\t'].join('\n'))
+    read(['Grupos\t', 'Grupo A - Old Kiri\t"Ana Paula Souza', 'Bruno Kuminek"', 'Grupo B - Nextage\t"João Vitor Ramos', 'Pedro Knebel Canabarro"', 'Grupo I\t', 'Grupo J\t'].join('\n'))
   })
 
   it('avisa grupo colado sem integrantes', () => {

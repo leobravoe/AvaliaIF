@@ -116,9 +116,9 @@ const similarToken = (a: string, b: string): boolean =>
   a === b || (Math.min(a.length, b.length) >= 4 && distance(a, b) <= (Math.min(a.length, b.length) >= 7 ? 2 : 1))
 
 /**
- * Associa um nome digitado a um aluno da turma. Exige o mesmo primeiro nome (com tolerância a
- * erro de digitação) e que as demais palavras digitadas existam no nome cadastrado. Retorna null
- * quando não há correspondência única.
+ * Procura o aluno que a pessoa provavelmente quis digitar, para sugerir a correção. Exige o mesmo
+ * primeiro nome (com tolerância a erro de digitação) e que as demais palavras existam no nome
+ * cadastrado. A importação só aceita nomes iguais ao cadastro; esta busca serve apenas de dica.
  */
 const matchByName = (typed: string, roster: RosterPerson[]): { person: RosterPerson; exact: boolean } | null => {
   const wanted = tokens(typed)
@@ -233,13 +233,24 @@ const parseProjects = (text: string, roster: RosterPerson[], existingIds: Iterab
         else issues.push({ line: row.line, severity: 'error', message: `${raw} não está entre os alunos ativos da turma.` })
         continue
       }
-      const match = matchByName(raw, roster)
-      if (!match) {
-        issues.push({ line: row.line, severity: 'error', message: `"${raw}" não corresponde a um único aluno ativo da turma.` })
+      // O nome precisa ser igual ao cadastro; só acentos, maiúsculas, pontuação e espaços são desconsiderados.
+      const same = roster.filter((person) => simplify(person.name) === simplify(raw))
+      if (same.length === 1) {
+        members.push({ email: normalizeEmail(same[0]!.email), name: same[0]!.name, source: raw, approximate: false })
         continue
       }
-      members.push({ email: normalizeEmail(match.person.email), name: match.person.name, source: raw, approximate: !match.exact })
-      if (!match.exact) issues.push({ line: row.line, severity: 'warning', message: `Nome diferente do cadastro: "${raw}" na planilha, "${match.person.name}" na turma. Foi associado a esse aluno; corrija a planilha se preferir.` })
+      if (same.length > 1) {
+        issues.push({ line: row.line, severity: 'error', message: `"${raw}": há mais de um aluno com esse nome na turma. Use o e-mail institucional no lugar do nome.` })
+        continue
+      }
+      const suggestion = matchByName(raw, roster)
+      issues.push({
+        line: row.line,
+        severity: 'error',
+        message: suggestion
+          ? `"${raw}" não está na turma com esse nome. No cadastro: "${suggestion.person.name}". Corrija a planilha.`
+          : `"${raw}" não está entre os alunos ativos da turma.`,
+      })
     }
     if (!get('members').trim()) issues.push({ line: row.line, severity: 'warning', message: `"${title}" está sem integrantes.` })
     const unique = members.filter((member, i) => members.findIndex((other) => other.email === member.email) === i)

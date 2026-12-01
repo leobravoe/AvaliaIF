@@ -106,7 +106,7 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
             <li>Abra a aba com os grupos. Use uma coluna com <em>Grupo A - Título do trabalho</em> e, ao lado, os nomes dos integrantes.</li>
             <li>Selecione com o mouse do primeiro grupo até o último nome. Pode incluir a linha de títulos, como "Grupos".</li>
             <li>Copie com <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">C</kbd> e cole no campo abaixo com <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">V</kbd>.</li>
-            <li>Confira a prévia: cada grupo vira um projeto, e os nomes são ligados aos alunos da turma. Acentos e maiúsculas não importam. Nomes digitados diferentes do cadastro aparecem em "Confira" para você corrigir na planilha.</li>
+            <li>Confira a prévia: cada grupo vira um projeto, e os nomes são ligados aos alunos da turma. Os nomes devem ser iguais ao cadastro; só acentos e maiúsculas são desconsiderados. Um nome diferente aparece como erro, com o nome cadastrado, para você corrigir na planilha.</li>
           </ol>
           <p className="mt-1 text-xs text-slate-600">Os nomes podem estar numa só célula (um por linha), em células lado a lado ou em linhas abaixo do grupo, quando a célula do grupo é mesclada.</p>
           <details className="mt-2">
@@ -138,13 +138,12 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
                   <tr key={project.id} className="border-t border-slate-100 align-top">
                     <td className="py-1 pr-2 font-medium">{project.order}. {project.title}</td>
                     <td className="pr-2">{project.teamName || '—'}</td>
-                    <td className="pr-2">{project.members.map((member) => <span key={member.email} className={member.approximate ? 'block text-amber-800' : 'block'}>{member.name}{member.approximate ? ' *' : ''}</span>)}</td>
+                    <td className="pr-2">{project.members.map((member) => <span key={member.email} className="block">{member.name}</span>)}</td>
                     <td><Badge tone={plan?.targets[index]?.existing ? 'pending' : 'success'}>{plan?.targets[index]?.existing ? 'Atualizar' : 'Novo'}</Badge></td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            {result.projects.some((project) => project.members.some((member) => member.approximate)) && <p className="mt-1 text-xs text-amber-800">* associado por semelhança de nome.</p>}
           </div>
         )}
         {plan && plan.missing.length > 0 && (

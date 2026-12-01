@@ -90,7 +90,9 @@ Ajuste: o passo a passo agora pede a seleção só da lista do meio (de "Profess
 | --- | --- |
 | "Importar projetos" com passo a passo para copiar de Google Planilhas, Excel ou LibreOffice e vídeo de 36 s (planilha real com nomes borrados; parte do AvaliaIF no ambiente de teste). A colagem ignora a linha de títulos ("Grupos") e linhas reservadas sem título nem nomes ("Grupo I"), aceita nomes numa célula, em células lado a lado ou abaixo do grupo mesclado, avisa grupo sem integrantes e mostra "na planilha" e "na turma" quando o nome digitado difere do cadastro | Testes unitários com nomes fictícios nos quatro formatos. Com a colagem real da turma, fora do repositório: 8 projetos, 31 de 31 alunos associados, nenhum erro e 7 nomes digitados diferentes do cadastro, apontados para correção. No navegador, com emuladores: colagem, prévia e importação dos 8 projetos |
 
-Próxima pendência: corrigir na planilha os 7 nomes apontados e importar os projetos do ciclo real.
+Ajuste: os nomes colados precisam ser iguais ao cadastro, desconsiderando só acentos, maiúsculas, pontuação e espaços; um nome diferente é erro e mostra o nome cadastrado como sugestão. Com a planilha corrigida, fora do repositório: 8 projetos, 31 de 31 alunos, sem erros nem avisos.
+
+Próxima pendência: importar os projetos no ciclo real com a planilha corrigida.
 
 ## Etapa 11 — implantação
 

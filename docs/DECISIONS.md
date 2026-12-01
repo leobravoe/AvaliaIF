@@ -72,6 +72,10 @@ O ciclo pode aceitar votos de qualquer aluno `@aluno.ifsc.edu.br` (`settings.pub
 
 Ligar ou desligar a opção num ciclo aberto exige pausá-lo para edição.
 
+## 01/12/2026 — Nomes dos integrantes iguais ao cadastro
+
+Na importação de projetos, um integrante informado pelo nome só é aceito se o nome for igual ao de um aluno ativo da turma, desconsiderando acentos, maiúsculas, pontuação e espaços extras. Antes, nomes parecidos eram associados por semelhança, o que poderia ligar a pessoa errada sem que ninguém percebesse. Agora um nome diferente bloqueia a importação, e a mensagem mostra o nome cadastrado para corrigir na planilha. Nomes repetidos na turma exigem o e-mail institucional.
+
 ## 01/12/2026 — Importação da lista de participantes do SIGAA
 
 O servidor importa os alunos a partir do PDF da página Participantes do SIGAA (impressão do conteúdo selecionado). O e-mail institucional é montado com o Usuário do SIGAA e o domínio de alunos, `@aluno.ifsc.edu.br`, porque é com ele que os alunos entram com Google e que as regras reconhecem o perfil de aluno; `@ifsc.edu.br` identifica servidores. O e-mail pessoal do cartão é descartado. O PDF é lido no navegador com `pdfjs-dist`, carregado só quando usado, sem enviar o arquivo a servidores nem adicionar serviços ao Firebase. A leitura confere o total "Alunos (N)" informado pelo SIGAA e avisa quando ele diverge.
