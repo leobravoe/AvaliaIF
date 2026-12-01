@@ -34,12 +34,27 @@ Confira se a URL identifica este repositório. O hook verifica a mensagem ao cri
 | `npm run test:rules` | Sobe os emuladores e executa os testes de regras e concorrência |
 | `npm run emulators` | Emuladores de Authentication e Firestore (interface em http://localhost:4000) |
 | `npm run seed` | Com os emuladores ligados, cria a turma fictícia de 30 alunos |
+| `npm run ensaio` | Com os emuladores ligados, cria uma turma de ensaio a partir de `dados-locais/alunos.csv` e `projetos.csv` |
+| `npm run ensaio:simulado` | Igual, e envia avaliações simuladas por todos os alunos, exceto um |
 | `npm run dev:emulators` | Aplicação ligada aos emuladores, com login fictício |
 | `npm run dev` | Aplicação ligada ao Firebase real (requer `frontend/.env.local`) |
 | `npm run build` | Gera `frontend/dist` para o GitHub Pages |
 | `npm run typecheck` | Verificação de tipos de todos os pacotes |
 
 Para experimentar localmente, rode `npm run emulators` num terminal, `npm run seed` e `npm run dev:emulators` em outro. Entre como `prof@ifsc.edu.br` ou `aluno01@aluno.ifsc.edu.br`.
+
+## Ensaio com a turma real
+
+Para testar o ciclo inteiro com os seus alunos e projetos sem tocar no Firebase real:
+
+1. Deixe `dados-locais/alunos.csv` (colunas `email,nome,matricula`) e `dados-locais/projetos.csv` (colunas `titulo,equipe,ordem,integrantes`). A pasta é ignorada pelo git.
+2. Terminal 1: `npm run emulators` (requer Java 21 ou superior).
+3. Terminal 2: `npm run ensaio:simulado` (ou `npm run ensaio` para começar sem nenhuma avaliação). O comando mostra qual aluno ficou sem avaliações; para escolher outro, defina `ENSAIO_ALUNO` com o e-mail dele.
+4. `npm run dev:emulators` e abra http://localhost:5173. Entre como o aluno indicado para avaliar, e como `prof@ifsc.edu.br` para encerrar, revisar e publicar.
+
+Os dados ficam só nos emuladores e somem ao desligá-los. Rodar de novo cria outra turma de ensaio.
+
+No site real, o servidor dispõe de duas abas sem efeito sobre os dados: **Visão do aluno** mostra o painel e o formulário de qualquer aluno, somente para leitura; **Prévia ilustrativa** monta, em memória, o resultado final com avaliações simuladas ou com as já recebidas, como o servidor e cada equipe vão ver.
 
 ## Infraestrutura gratuita
 

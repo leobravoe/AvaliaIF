@@ -6,8 +6,10 @@
   "scripts": {
     "unit": "vitest run --dir unit",
     "security": "vitest run --dir security",
-    "seed": "vitest run --dir seed",
-    "typecheck": "tsc --noEmit -p ."
+    "seed": "vitest run seed/seed.test.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "ensaio": "vitest run seed/ensaio.test.ts",
+    "ensaio:simulado": "vitest run seed/ensaio-simulado.test.ts"
   },
   "dependencies": {
     "@avaliaif/shared": "0.1.0"

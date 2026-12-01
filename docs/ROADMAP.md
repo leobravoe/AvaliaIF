@@ -26,6 +26,14 @@
 | Inclusão tardia de aluno em ciclo aberto | Adiada: hoje se resolve com dispensa ou novo ciclo |
 | Compartilhamento entre servidores, e-mail, bancas, SIGAA, entre turmas, certificados, IA | Futuras, conforme a proposta |
 
+## Ensaio e prévia (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| `npm run ensaio` e `ensaio:simulado`: turma real dos CSVs locais nos emuladores, com avaliações simuladas pelas regras reais e um aluno reservado | Executado com 31 alunos e 8 projetos: 217 atribuições, 210 envios simulados; aluno reservado vê 7 pendências e o próprio projeto dispensado |
+| Aba **Visão do aluno**: painel e formulário de qualquer aluno, somente leitura, antes e depois da abertura | Conferida no navegador; o servidor continua sem permissão para gravar avaliações (testes de regras) |
+| Aba **Prévia ilustrativa**: apuração e publicação em memória, com avaliações simuladas ou reais, teste de visibilidade e PDF de exemplo | Testes unitários (determinismo, escalas, anonimato, visibilidade, pendências) e conferência no navegador nos dois modos |
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
