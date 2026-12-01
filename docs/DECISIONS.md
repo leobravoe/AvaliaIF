@@ -72,6 +72,10 @@ O ciclo pode aceitar votos de qualquer aluno `@aluno.ifsc.edu.br` (`settings.pub
 
 Ligar ou desligar a opção num ciclo aberto exige pausá-lo para edição.
 
+## 01/12/2026 — Lista do SIGAA colada em vez de PDF
+
+A importação de alunos deixou de usar o PDF impresso da página Participantes: o servidor seleciona a lista do meio (de "Professores" ao último aluno), copia e cola no campo "Cole aqui a lista do SIGAA". O texto copiado traz cada cartão com rótulos (Curso, Matrícula, Usuário) e dois cartões por linha separados por tabulação, além do texto da foto ("Usuário Off-Line no SIGAA") antes do nome e da situação entre parênteses depois dele; a leitura descarta esses acréscimos. O e-mail continua sendo o Usuário com `@aluno.ifsc.edu.br`, e o total "Alunos (N)" é conferido. A dependência `pdfjs-dist` saiu do projeto. Colar a lista do SIGAA no campo de lista comum também funciona.
+
 ## 01/12/2026 — Endereços limpos e abas na URL
 
 O site passou de `HashRouter` (`/avaliaif/#/servidor/...`) para `BrowserRouter` (`/avaliaif/servidor/...`), e cada aba e filtro passou a ter endereço, para que o F5 e um link copiado abram exatamente a mesma tela. As consequências:

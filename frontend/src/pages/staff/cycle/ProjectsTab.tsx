@@ -64,7 +64,15 @@ const QrModal = ({ url, title, onClose }: { url: string | null; title: string; o
   )
 }
 
-const IMPORT_EXAMPLE = ['Grupo\tNome\tCategoria', 'Grupo A - Sistema de tarefas\t"Ana Souza', 'Bruno Lima"\tSistemas', 'Grupo B - Corrida espacial\t"Carla Souza', 'Daniel Lima"\tJogos'].join('\n')
+const IMPORT_EXAMPLE = [
+  'Clique aqui e cole (Ctrl + V) as células copiadas da planilha,',
+  'da linha de títulos (Grupo, Nome, Categoria) até o último grupo.',
+  '',
+  'Cada grupo vira um projeto, por exemplo:',
+  'Grupo A - Old Kiri → equipe "Grupo A", projeto "Old Kiri"',
+  'Nome → os integrantes, um por linha na mesma célula',
+  'Categoria → Jogos, Sistemas… (opcional)',
+].join('\n')
 
 const downloadText = (content: string, fileName: string) => {
   const url = URL.createObjectURL(new Blob(['\uFEFF' + content], { type: 'text/csv;charset=utf-8' }))

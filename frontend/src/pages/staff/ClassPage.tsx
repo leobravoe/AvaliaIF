@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
-import { Copy, FileText, Plus, Upload } from 'lucide-react'
+import { Copy, Plus, Upload } from 'lucide-react'
 import {
   DEFAULT_CRITERIA,
   withDefaultDescriptions,
@@ -15,7 +15,8 @@ import {
   MAX_CLASS_EDITORS,
   parseRoster,
   planRosterSync,
-  parseSigaaParticipants,
+  parseSigaaText,
+  looksLikeSigaa,
   sigaaRosterEntries,
 } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
@@ -37,10 +38,9 @@ import {
   updateClass,
 } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
-import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Select, Spinner, Tabs, Textarea, buttonClass, cx } from '../../components/ui/index.tsx'
+import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Select, Spinner, Tabs, Textarea } from '../../components/ui/index.tsx'
 import { ClassForm } from './ClassForm.tsx'
 import { phaseTone, toLocalInput, fromLocalInput, formatDateTime } from '../../utils/format.ts'
-import { readPdfText } from '../../utils/sigaaPdf.ts'
 import { CLASS_TABS, classPath, useRouteTab } from '../../utils/routes.ts'
 import sigaaVideo from '../../assets/sigaa-participantes.mp4'
 
@@ -54,19 +54,23 @@ const MembersTab = ({ classId }: { classId: string }) => {
   const [summary, setSummary] = useState<ImportSummary | null>(null)
   const [filter, setFilter] = useState('')
   const [removeMissing, setRemoveMissing] = useState(true)
-  const [sigaa, setSigaa] = useState<{ file: string; found: number; declared: number | null; withoutUser: string[] } | null>(null)
-  const importSigaa = (file: File) => action.run('sigaa', async () => {
-    setSigaa(null)
+  const [sigaaText, setSigaaText] = useState('')
+  const [sigaa, setSigaa] = useState<{ found: number; declared: number | null; withoutUser: string[] } | null>(null)
+  /** Lista colada do SIGAA: vira a prévia comum (CSV com e-mail, nome e matrícula). */
+  const pasteSigaa = (value: string) => {
+    setSigaaText(value)
     setSummary(null)
-    const result = parseSigaaParticipants(await readPdfText(file))
-    if (result.students.length === 0) {
-      throw new Error('Nenhum aluno encontrado no PDF. Confira se ele foi gerado da página Participantes do SIGAA, imprimindo o conteúdo selecionado.')
+    const result = value.trim() ? parseSigaaText(value) : null
+    if (!result || result.students.length === 0) {
+      setSigaa(null)
+      if (sigaa) setText('')
+      return
     }
-    const quote = (value: string) => (/[",;]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value)
+    const quote = (cell: string) => (/[",;]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell)
     const rows = sigaaRosterEntries(result.students).map((entry) => [entry.email, entry.name, entry.studentNumber].map(quote).join(','))
     setText(['email,nome,matricula', ...rows].join('\n'))
-    setSigaa({ file: file.name, found: result.students.length, declared: result.declaredCount, withoutUser: result.withoutUser })
-  })
+    setSigaa({ found: result.students.length, declared: result.declaredCount, withoutUser: result.withoutUser })
+  }
   const preview = useMemo(() => (text.trim() ? parseRoster(text) : null), [text])
   const plan = useMemo(() => (preview ? planRosterSync(members.data ?? [], preview.entries) : null), [preview, members.data])
   const classify = (entry: RosterEntry) => {
@@ -80,6 +84,7 @@ const MembersTab = ({ classId }: { classId: string }) => {
     setSummary(result)
     setText('')
     setSigaa(null)
+    setSigaaText('')
     setSingle({ email: '', name: '' })
     await members.reload()
   })
@@ -94,29 +99,23 @@ const MembersTab = ({ classId }: { classId: string }) => {
           <ol className="mb-3 list-decimal space-y-1 pl-5 text-sm">
             <li>Entre no <a className="font-semibold text-brand-700 underline" href="https://sigaa.ifsc.edu.br/" target="_blank" rel="noreferrer">SIGAA</a> e abra a turma virtual da disciplina.</li>
             <li>No menu da turma, clique em <strong>Participantes</strong>.</li>
-            <li>Selecione com o mouse <strong>só a lista do meio</strong>: comece em "Professores" e arraste até o último aluno, sem o menu e as laterais.</li>
-            <li>Clique com o botão direito sobre a seleção e escolha <strong>Imprimir…</strong>.</li>
-            <li>Em "Destino", escolha <strong>Salvar como PDF</strong>; em "Mais configurações", marque <strong>Somente seleção</strong> e salve.</li>
-            <li>Importe o PDF aqui, confira a prévia e confirme.</li>
+            <li>Na parte do meio da página, clique antes de <strong>"Professores"</strong> e arraste o mouse até o fim do <strong>último aluno</strong>, sem o menu da esquerda nem a coluna da direita.</li>
+            <li>Copie a seleção com <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">C</kbd>.</li>
+            <li>Clique no campo abaixo e cole com <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 bg-white px-1 text-xs">V</kbd>. Confira a prévia e confirme.</li>
           </ol>
           <details className="mb-3 rounded-lg border border-slate-200 bg-slate-50 text-sm">
-            <summary className="cursor-pointer px-3 py-2 font-semibold text-brand-700">Ver o passo a passo em vídeo (37 s)</summary>
-            <video className="w-full rounded-b-lg" src={sigaaVideo} controls muted playsInline preload="metadata" aria-label="Vídeo: como salvar a lista de participantes do SIGAA em PDF. Os dados pessoais aparecem borrados." />
+            <summary className="cursor-pointer px-3 py-2 font-semibold text-brand-700">Ver o passo a passo em vídeo</summary>
+            <video className="w-full rounded-b-lg" src={sigaaVideo} controls muted playsInline preload="metadata" aria-label="Vídeo: como copiar a lista de participantes do SIGAA e colar no AvaliaIF. Os dados pessoais aparecem borrados." />
           </details>
-          <label className={buttonClass('primary', cx('cursor-pointer', action.busy === 'sigaa' && 'pointer-events-none opacity-60'))}>
-            <FileText className="size-4" aria-hidden /> {action.busy === 'sigaa' ? 'Lendo o PDF…' : 'Importar PDF do SIGAA'}
-            <input type="file" accept=".pdf,application/pdf" className="sr-only" onChange={(event) => {
-              const file = event.target.files?.[0]
-              if (file) void importSigaa(file)
-              event.target.value = ''
-            }} />
-          </label>
-          <p className="mt-2 text-xs text-slate-500">O e-mail de cada aluno é o usuário do SIGAA com @aluno.ifsc.edu.br; e-mails pessoais do SIGAA são ignorados. O PDF é lido no seu navegador e não é enviado a nenhum servidor.</p>
+          <Field label="Cole aqui a lista do SIGAA" error={sigaaText.trim() && !sigaa ? 'Nenhum aluno encontrado. Copie a parte do meio da página Participantes, de "Professores" até o último aluno.' : undefined}>
+            {(id, d) => <Textarea id={id} aria-describedby={d} rows={5} value={sigaaText} onChange={(e) => pasteSigaa(e.target.value)} placeholder={'Clique aqui e cole (Ctrl + V) a lista copiada da página Participantes do SIGAA. Ela começa assim:\n\nProfessores (1)\nFULANA DE TAL\nDepartamento: …\n\nAlunos (31)\nANA PAULA SOUZA\nCurso: TÉCNICO EM INFORMÁTICA\nMatrícula: …\nUsuário: …'} />}
+          </Field>
+          <p className="mt-2 text-xs text-slate-500">O e-mail de cada aluno é o usuário do SIGAA com @aluno.ifsc.edu.br; e-mails pessoais do SIGAA são ignorados. O texto é lido no seu navegador e não é enviado a nenhum servidor.</p>
           {sigaa && (
             <div className="mt-3 space-y-2">
               <Alert tone={sigaa.declared !== null && sigaa.declared !== sigaa.found ? 'pending' : 'success'}>
-                {sigaa.found} aluno(s) lido(s) de {sigaa.file}
-                {sigaa.declared !== null && (sigaa.declared === sigaa.found ? `, o mesmo total informado pelo SIGAA (${sigaa.declared}).` : `, mas o SIGAA informa ${sigaa.declared}. Confira se toda a página foi selecionada antes de imprimir.`)}
+                {sigaa.found} aluno(s) lido(s) da lista do SIGAA
+                {sigaa.declared !== null && (sigaa.declared === sigaa.found ? `, o mesmo total informado pelo SIGAA (${sigaa.declared}).` : `, mas o SIGAA informa ${sigaa.declared}. Confira se a seleção foi até o último aluno.`)}
                 {sigaa.declared === null && '.'} Confira a prévia abaixo e confirme.
               </Alert>
               {sigaa.withoutUser.length > 0 && <Alert tone="pending" title="Sem usuário no SIGAA (não importados)">{sigaa.withoutUser.join(', ')}</Alert>}
@@ -137,7 +136,7 @@ const MembersTab = ({ classId }: { classId: string }) => {
         </Card>
         <Card title="Colar lista ou importar CSV">
           <p className="mb-3 text-sm text-slate-600">Um e-mail por linha, ou CSV com cabeçalho contendo <code>email</code> e, opcionalmente, <code>nome</code> e <code>matricula</code>. Reimportar a lista corrigida atualiza nomes e matrículas, inclui quem falta e, se marcado, remove quem saiu — sem criar duplicatas.</p>
-          <Field label="Lista">{(id) => <Textarea id={id} rows={6} value={text} onChange={(e) => setText(e.target.value)} placeholder={'email,nome,matricula\nana@aluno.ifsc.edu.br,Ana Souza,2026001'} />}</Field>
+          <Field label="Lista">{(id) => <Textarea id={id} rows={6} value={text} onChange={(e) => (looksLikeSigaa(e.target.value) ? pasteSigaa(e.target.value) : setText(e.target.value))} placeholder={'Um e-mail institucional por linha:\nana.souza@aluno.ifsc.edu.br\nbruno.lima@aluno.ifsc.edu.br\n\nou um CSV com cabeçalho:\nemail,nome,matricula\nana.souza@aluno.ifsc.edu.br,Ana Souza,2026001'} />}</Field>
           <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-brand-700">
             <Upload className="size-4" aria-hidden /> Escolher arquivo CSV
             <input type="file" accept=".csv,text/csv,text/plain" className="sr-only" onChange={async (event) => {
@@ -174,7 +173,7 @@ const MembersTab = ({ classId }: { classId: string }) => {
             )}
             <div className="mt-3 flex gap-2">
               <Button busy={action.busy === 'import'} disabled={preview.entries.length === 0} onClick={() => void runImport(preview.entries, removeMissing)}>Confirmar importação</Button>
-              <Button variant="secondary" onClick={() => { setText(''); setSigaa(null) }}>Descartar</Button>
+              <Button variant="secondary" onClick={() => { setText(''); setSigaa(null); setSigaaText('') }}>Descartar</Button>
             </div>
           </Card>
         )}

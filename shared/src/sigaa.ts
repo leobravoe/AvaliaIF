@@ -1,21 +1,12 @@
 /**
- * Leitura da página "Participantes" do SIGAA impressa em PDF (Imprimir o selecionado → Salvar como PDF).
- * Cada aluno aparece num cartão com nome em maiúsculas, Curso, Matrícula, Data Matrícula, Usuário e E-mail,
- * em duas colunas por página; um cartão pode continuar na página seguinte, na mesma coluna.
- * O e-mail institucional é derivado do Usuário; o e-mail pessoal do cartão é ignorado.
+ * Leitura da lista de participantes do SIGAA copiada da página (selecionar a lista → Ctrl+C) e
+ * colada no AvaliaIF. Cada aluno aparece num cartão com nome em maiúsculas, Curso, Matrícula,
+ * Data Matrícula, Usuário e E-mail; o SIGAA mostra dois cartões por linha, que chegam no texto
+ * copiado separados por tabulação. O e-mail institucional é derivado do Usuário; o e-mail pessoal
+ * do cartão é ignorado.
  */
 import { STUDENT_DOMAIN } from './constants.ts'
 import type { RosterEntry } from './emails.ts'
-
-/** Trecho de texto posicionado, como o pdf.js entrega (origem no canto inferior esquerdo). */
-interface PdfTextItem {
-  page: number
-  x: number
-  y: number
-  text: string
-  /** Largura da página, para separar as duas colunas. */
-  pageWidth: number
-}
 
 interface SigaaStudent {
   name: string
@@ -25,21 +16,15 @@ interface SigaaStudent {
 
 interface SigaaParseResult {
   students: SigaaStudent[]
-  /** Quantidade informada no título "Alunos (N)", quando encontrada. */
+  /** Quantidade informada no título "Alunos (N)", quando ele foi copiado. */
   declaredCount: number | null
   /** Cartões de aluno sem Usuário, que não podem virar e-mail. */
   withoutUser: string[]
-  /** Usuários repetidos no PDF (mantida a primeira ocorrência). */
+  /** Usuários repetidos no texto (mantida a primeira ocorrência). */
   duplicates: string[]
 }
 
 const LABEL = /^(Curso|Matr[íi]cula|Data Matr[íi]cula|Usu[áa]rio|E-?mail|Departamento|Forma[çc][ãa]o):\s*(.*)$/i
-const PAGE_NOISE = [
-  /^\d{2}\/\d{2}\/\d{4},? \d{2}:\d{2}/, // data e hora da impressão
-  /^SIGAA\b/i,
-  /^https?:\/\//i,
-  /^\d+\/\d+$/, // número da página
-]
 const SECTION = /^(Alunos|Professores|Docentes|Monitores|Tutores)\s*\((\d+)\)\s*$/i
 const LOWER_WORDS = new Set(['da', 'das', 'de', 'do', 'dos', 'e'])
 
@@ -55,83 +40,80 @@ const titleCase = (value: string): string =>
 const isNameLine = (line: string): boolean =>
   /\p{Lu}/u.test(line) && line === line.toLocaleUpperCase('pt-BR') && !/[:@\d[\]/]/.test(line)
 
-/** Agrupa os trechos em linhas por coluna; a coluna esquerda de todas as páginas vem antes da direita. */
-const columnLines = (items: PdfTextItem[]): string[][] => {
-  const columns: Array<Map<string, { page: number; y: number; parts: Array<{ x: number; text: string }> }>> = [new Map(), new Map()]
-  for (const item of items) {
-    const text = item.text.normalize('NFC').replace(/\s+/g, ' ').trim()
-    if (!text) continue
-    const column = item.x >= item.pageWidth / 2 ? 1 : 0
-    const y = Math.round(item.y)
-    const key = `${item.page}:${y}`
-    const line = columns[column]!.get(key) ?? { page: item.page, y, parts: [] }
-    line.parts.push({ x: item.x, text })
-    columns[column]!.set(key, line)
-  }
-  return columns.map((column) =>
-    [...column.values()]
-      .sort((a, b) => a.page - b.page || b.y - a.y)
-      .map((line) => line.parts.sort((a, b) => a.x - b.x).map((part) => part.text).join(' ').trim())
-      .filter((line) => line && !PAGE_NOISE.some((pattern) => pattern.test(line))),
-  )
-}
+const labelKey = (label: string) => label.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace('-', '')
 
-const parseSigaaParticipants = (items: PdfTextItem[]): SigaaParseResult => {
-  // Linhas de cabeçalho e rodapé que atravessam as colunas (ex.: data à esquerda e título à direita) caem nas duas listas e são filtradas acima.
+/** Texto copiado do SIGAA → linhas sem espaços extras; tabulações (cartões lado a lado) viram quebras. */
+const sigaaLines = (text: string): string[] =>
+  text
+    .normalize('NFC')
+    .replace(/ /g, ' ')
+    .split(/\r?\n|\t/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    // A foto do cartão copia o texto "Usuário On-Line/Off-Line no SIGAA" antes do nome, e o nome
+    // termina com a situação entre parênteses; nenhum dos dois faz parte do nome.
+    .map((line) => line.replace(/^Usu[áa]rio\s+(On|Off)[- ]?Line\s+no\s+SIGAA\s*/i, ''))
+    .map((line) => (line.includes(':') || SECTION.test(line) ? line : line.replace(/\s*\([^)]*\)\s*$/, '')))
+    .filter((line) => line && !/^Enviar mensagem$/i.test(line))
+
+/** Reconhece um texto copiado da página Participantes (tem cartões com Matrícula e Usuário). */
+const looksLikeSigaa = (text: string): boolean => /Matr[íi]cula:/i.test(text) && /Usu[áa]rio:/i.test(text)
+
+const parseSigaaText = (text: string): SigaaParseResult => {
   const result: SigaaParseResult = { students: [], declaredCount: null, withoutUser: [], duplicates: [] }
   const seen = new Set<string>()
-
-  for (const lines of columnLines(items)) {
-    type Card = { nameParts: string[]; kind: 'student' | 'other' | null; user: string; studentNumber: string; field: string | null }
-    let card: Card = { nameParts: [], kind: null, user: '', studentNumber: '', field: null }
-    const finish = () => {
-      if (card.kind === 'student') {
-        const name = titleCase(card.nameParts.join(' '))
-        const user = card.user.trim().toLowerCase()
-        if (!user) result.withoutUser.push(name || '(sem nome)')
-        else if (seen.has(user)) result.duplicates.push(user)
-        else {
-          seen.add(user)
-          result.students.push({ name, user, studentNumber: card.studentNumber.trim() })
-        }
+  type Card = { nameParts: string[]; kind: 'student' | 'other' | null; user: string; studentNumber: string; awaiting: string | null }
+  const empty = (): Card => ({ nameParts: [], kind: null, user: '', studentNumber: '', awaiting: null })
+  let card = empty()
+  const finish = () => {
+    if (card.kind === 'student') {
+      const name = titleCase(card.nameParts.join(' '))
+      const user = card.user.trim().toLowerCase()
+      if (!user) result.withoutUser.push(name || '(sem nome)')
+      else if (seen.has(user)) result.duplicates.push(user)
+      else {
+        seen.add(user)
+        result.students.push({ name, user, studentNumber: card.studentNumber.trim() })
       }
-      card = { nameParts: [], kind: null, user: '', studentNumber: '', field: null }
     }
-
-    for (const line of lines) {
-      const section = SECTION.exec(line)
-      if (section) {
-        finish()
-        if (/^alunos$/i.test(section[1]!)) result.declaredCount = Number(section[2])
-        continue
-      }
-      const label = LABEL.exec(line)
-      if (label) {
-        const key = label[1]!.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
-        const value = label[2]!.trim()
-        if (key === 'curso') card.kind = 'student'
-        else if (key === 'departamento' || key === 'formacao') card.kind = card.kind ?? 'other'
-        else if (key === 'matricula') { card.kind = 'student'; card.studentNumber = value }
-        else if (key === 'usuario') card.user = value
-        card.field = value ? null : key
-        if (key === 'curso') card.field = 'curso'
-        continue
-      }
-      // Nome em maiúsculas: abre um cartão novo depois de um cartão já identificado, ou continua o nome quebrado em linhas.
-      if (isNameLine(line) && card.field !== 'curso') {
-        if (card.kind !== null || card.user) finish()
-        if (card.field === null) {
-          card.nameParts.push(line)
-          continue
-        }
-      }
-      // Valor que o SIGAA quebrou para a linha seguinte ao rótulo.
-      if (card.field === 'usuario' && !card.user) { card.user = line; card.field = null }
-      else if (card.field === 'matricula' && !card.studentNumber) { card.studentNumber = line; card.field = null }
-      else if (card.field === 'email') card.field = null
-    }
-    finish()
+    card = empty()
   }
+  const assign = (key: string, value: string) => {
+    if (key === 'curso') card.kind = 'student'
+    else if (key === 'departamento' || key === 'formacao') card.kind = card.kind ?? 'other'
+    else if (key === 'matricula') { card.kind = 'student'; card.studentNumber = value }
+    else if (key === 'usuario') card.user = value
+  }
+
+  for (const line of sigaaLines(text)) {
+    const section = SECTION.exec(line)
+    if (section) {
+      finish()
+      if (/^alunos$/i.test(section[1]!)) result.declaredCount = Number(section[2])
+      continue
+    }
+    const label = LABEL.exec(line)
+    if (label) {
+      const key = labelKey(label[1]!)
+      const value = label[2]!.trim()
+      assign(key, value)
+      // Sem valor na mesma linha, o valor vem na próxima (rótulo e valor em células separadas).
+      card.awaiting = value ? null : key
+      continue
+    }
+    if (card.awaiting) {
+      if (card.awaiting === 'matricula') card.studentNumber = line
+      else if (card.awaiting === 'usuario') card.user = line
+      // O curso pode ocupar mais de uma linha; os demais valores, uma.
+      if (card.awaiting !== 'curso') card.awaiting = null
+      continue
+    }
+    // Nome em maiúsculas: abre um cartão novo depois de um cartão já identificado, ou continua o nome quebrado.
+    if (isNameLine(line)) {
+      if (card.kind !== null || card.user) finish()
+      card.nameParts.push(line)
+    }
+  }
+  finish()
   result.students.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'))
   return result
 }
@@ -140,5 +122,5 @@ const parseSigaaParticipants = (items: PdfTextItem[]): SigaaParseResult => {
 const sigaaRosterEntries = (students: SigaaStudent[]): RosterEntry[] =>
   students.map((student) => ({ email: `${student.user}@${STUDENT_DOMAIN}`, name: student.name, studentNumber: student.studentNumber }))
 
-export { parseSigaaParticipants, sigaaRosterEntries, titleCase as sigaaTitleCase }
-export type { PdfTextItem, SigaaStudent, SigaaParseResult }
+export { parseSigaaText, looksLikeSigaa, sigaaRosterEntries, titleCase as sigaaTitleCase }
+export type { SigaaStudent, SigaaParseResult }
