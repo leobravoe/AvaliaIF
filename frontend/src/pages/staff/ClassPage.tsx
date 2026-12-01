@@ -41,6 +41,7 @@ import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Selec
 import { ClassForm } from './ClassForm.tsx'
 import { phaseTone, toLocalInput, fromLocalInput, formatDateTime } from '../../utils/format.ts'
 import { readPdfText } from '../../utils/sigaaPdf.ts'
+import sigaaVideo from '../../assets/sigaa-participantes.mp4'
 
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000)
 
@@ -92,11 +93,15 @@ const MembersTab = ({ classId }: { classId: string }) => {
           <ol className="mb-3 list-decimal space-y-1 pl-5 text-sm">
             <li>Entre no <a className="font-semibold text-brand-700 underline" href="https://sigaa.ifsc.edu.br/" target="_blank" rel="noreferrer">SIGAA</a> e abra a turma virtual da disciplina.</li>
             <li>No menu da turma, clique em <strong>Participantes</strong>.</li>
-            <li>Selecione todo o conteúdo da página (<kbd className="rounded border border-slate-300 px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 px-1 text-xs">A</kbd>).</li>
-            <li>Imprima o selecionado (<kbd className="rounded border border-slate-300 px-1 text-xs">Ctrl</kbd> + <kbd className="rounded border border-slate-300 px-1 text-xs">P</kbd>): em "Mais configurações", marque <strong>Somente seleção</strong>.</li>
-            <li>Em "Destino", escolha <strong>Salvar como PDF</strong> e salve o arquivo.</li>
+            <li>Selecione com o mouse <strong>só a lista do meio</strong>: comece em "Professores" e arraste até o último aluno, sem o menu e as laterais.</li>
+            <li>Clique com o botão direito sobre a seleção e escolha <strong>Imprimir…</strong>.</li>
+            <li>Em "Destino", escolha <strong>Salvar como PDF</strong>; em "Mais configurações", marque <strong>Somente seleção</strong> e salve.</li>
             <li>Importe o PDF aqui, confira a prévia e confirme.</li>
           </ol>
+          <details className="mb-3 rounded-lg border border-slate-200 bg-slate-50 text-sm">
+            <summary className="cursor-pointer px-3 py-2 font-semibold text-brand-700">Ver o passo a passo em vídeo (37 s)</summary>
+            <video className="w-full rounded-b-lg" src={sigaaVideo} controls muted playsInline preload="metadata" aria-label="Vídeo: como salvar a lista de participantes do SIGAA em PDF. Os dados pessoais aparecem borrados." />
+          </details>
           <label className={buttonClass('primary', cx('cursor-pointer', action.busy === 'sigaa' && 'pointer-events-none opacity-60'))}>
             <FileText className="size-4" aria-hidden /> {action.busy === 'sigaa' ? 'Lendo o PDF…' : 'Importar PDF do SIGAA'}
             <input type="file" accept=".pdf,application/pdf" className="sr-only" onChange={(event) => {

@@ -82,6 +82,8 @@ Próxima pendência: escolher a visibilidade do ciclo real antes de publicar e a
 | --- | --- |
 | Cartão "Importar do SIGAA" na aba Alunos da turma, com o passo a passo (Participantes → selecionar tudo → imprimir o selecionado → salvar em PDF → importar). O PDF é lido no navegador; cada aluno vira `usuário@aluno.ifsc.edu.br` com nome e matrícula, e segue pela mesma prévia e sincronização do CSV | Testes unitários com cartões fictícios (duas colunas, nome quebrado, usuário na linha seguinte, cartão que continua na outra página, professores e e-mails pessoais ignorados, repetidos, sem usuário). Com o PDF real da turma, fora do repositório: 31 de 31 alunos, e-mails, nomes e matrículas iguais aos já importados. No navegador, com emuladores: PDF fictício gerado na página, prévia, importação e mensagem para PDF que não é do SIGAA |
 
+Ajuste: o passo a passo agora pede a seleção só da lista do meio (de "Professores" ao último aluno) e a impressão pelo botão direito; o cartão traz um vídeo de 37 s gravado no SIGAA com nomes, fotos, e-mails, usuários e matrículas borrados antes da captura. O menu do botão direito e a janela de impressão são ilustrações, porque a extensão não captura janelas nativas do Chrome.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
