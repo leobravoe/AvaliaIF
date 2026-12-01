@@ -22,7 +22,7 @@ interface Row {
  * Mostra o painel e o formulário como um aluno os vê, somente para leitura. Antes da abertura,
  * as atribuições vêm do mesmo cálculo usado ao abrir o ciclo; depois, das atribuições gravadas.
  */
-const StudentViewTab = ({ context, initialEmail }: { context: CycleContext; initialEmail?: string }) => {
+const StudentViewTab = ({ context, initialEmail, onSelect }: { context: CycleContext; initialEmail?: string; onSelect?: (email: string) => void }) => {
   const { classId, cycleId, cycle, projects, members } = context
   const opened = !['draft', 'opening'].includes(cycle.status)
   const data = useAsync(async () => {
@@ -67,7 +67,7 @@ const StudentViewTab = ({ context, initialEmail }: { context: CycleContext; init
         Esta é a tela que o aluno escolhido vê{opened ? '' : ' quando o ciclo for aberto'}. Você não consegue avaliar por ele: as regras impedem que o servidor grave avaliações. Para testar o envio, use o ensaio no emulador (README, "Ensaio com a turma real").
       </Alert>
       <Field label="Ver como">{(id) => (
-        <Select id={id} value={person.email} onChange={(e) => setEmail(e.target.value)}>
+        <Select id={id} value={person.email} onChange={(e) => { setEmail(e.target.value); onSelect?.(e.target.value) }}>
           {data.data!.people.map((item) => <option key={item.email} value={item.email}>{item.name || item.email} — {item.email}</option>)}
         </Select>
       )}</Field>

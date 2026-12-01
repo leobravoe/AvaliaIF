@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { type AudienceResult, type Criterion, type EvaluationAudience, type OverviewAudience, type PublishedOverview, type PublishedProjectResult, formatScore, pickAudience, pickOverview, projectCategory } from '@avaliaif/shared'
 import { CriteriaRadar, DistributionChart, ScoreBars } from '../charts/index.tsx'
 import { Alert, Badge, Button, Card, Field, Select, Stat } from '../ui/index.tsx'
-import { type CategoryChoice, CategoryFilter, categoriesOf, inCategory } from './CategoryFilter.tsx'
+import { CategoryFilter, categoriesOf, inCategory } from './CategoryFilter.tsx'
+import { useCategoryParam } from '../../utils/routes.ts'
 
 type AudienceFilter = EvaluationAudience | 'all'
 
@@ -96,9 +97,9 @@ const ResultView = ({ result, overview, criteria, scale, onDownloadPdf, download
 
 /** Tabela das notas dos projetos, presente só no modo compartilhado. */
 const OverviewTable = ({ overview }: { overview: OverviewAudience }) => {
-  const [category, setCategory] = useState<CategoryChoice>(null)
-  if (overview.projects.length === 0) return null
   const categories = categoriesOf(overview.projects)
+  const [category, setCategory] = useCategoryParam(categories)
+  if (overview.projects.length === 0) return null
   const shown = inCategory(overview.projects, category)
   const ranked = shown.some((project) => project.rank)
   const positionOf = (item: OverviewAudience['projects'][number]) => (category === null ? item.rank : item.categoryRank ?? null)

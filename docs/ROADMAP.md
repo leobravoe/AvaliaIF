@@ -102,6 +102,13 @@ Próxima pendência: importar os projetos no ciclo real com a planilha corrigida
 
 Próxima pendência: no ciclo real, pausar para edição (se estiver aberto), reimportar a planilha com a coluna Categoria e reabrir.
 
+## Endereços limpos e abas na URL (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Rotas sem `#`, abas da turma, do ciclo e dos resultados do aluno no caminho, filtros na query string, Visão do aluno guardada no navegador, volta ao mesmo endereço (com filtros) após o login, links e QR Codes antigos convertidos, 404.html para o GitHub Pages | No navegador, com emuladores: F5 em aba e com filtro, Voltar/Avançar entre abas, aba inexistente redirecionada, link com `#/` convertido, login devolvendo `…/resultados?categoria=Sistemas`. Build servido como no GitHub Pages: caminho profundo (status 404) abre o app, e o QR Code antigo vai à votação após o login |
+
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

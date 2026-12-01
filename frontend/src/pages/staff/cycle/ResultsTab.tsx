@@ -8,6 +8,7 @@ import { Alert, Badge, Button, Card, Checkbox, Field, Input, Select, Spinner, St
 import { AUDIENCE_LABELS, type AudienceFilter } from '../../../components/results/ResultView.tsx'
 import { type CategoryChoice, CategoryFilter, categoriesOf, inCategory, positionsBy } from '../../../components/results/CategoryFilter.tsx'
 import type { CycleContext } from './types.ts'
+import { useAudienceParam, useQueryParam } from '../../../utils/routes.ts'
 
 const ResultsTab = ({ context }: { context: CycleContext }) => {
   const { classId, cycleId, cycle } = context
@@ -18,8 +19,9 @@ const ResultsTab = ({ context }: { context: CycleContext }) => {
   const action = useAction()
   const [compare, setCompare] = useState<string[]>([])
   const [gradeDraft, setGradeDraft] = useState<Record<string, string>>({})
-  const [audience, setAudience] = useState<AudienceFilter>('all')
-  const [category, setCategory] = useState<CategoryChoice>(null)
+  // Público e categoria ficam na URL (?publico=…&categoria=…): o F5 mantém o filtro.
+  const [audience, setAudience] = useAudienceParam()
+  const [rawCategory, setCategory] = useQueryParam('categoria')
   const scale = cycle.settings.scoreScale
   const composition = cycle.settings.academicComposition
 
@@ -30,6 +32,7 @@ const ResultsTab = ({ context }: { context: CycleContext }) => {
   const full = data.data.review
   const review = (audience !== 'all' && audiences?.[audience]) || full
   const categories = categoriesOf(review.projects)
+  const category: CategoryChoice = rawCategory !== null && categories.some((item) => item.name === rawCategory) ? rawCategory : null
   const projects = inCategory(review.projects, category)
   const ranked = [...projects].sort((a, b) => (b.statistics?.average ?? -1) - (a.statistics?.average ?? -1))
   const best = ranked[0]?.statistics ? ranked[0] : null

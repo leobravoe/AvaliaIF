@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { Copy, FileText, Plus, Upload } from 'lucide-react'
 import {
   DEFAULT_CRITERIA,
@@ -41,6 +41,7 @@ import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Selec
 import { ClassForm } from './ClassForm.tsx'
 import { phaseTone, toLocalInput, fromLocalInput, formatDateTime } from '../../utils/format.ts'
 import { readPdfText } from '../../utils/sigaaPdf.ts'
+import { CLASS_TABS, classPath, useRouteTab } from '../../utils/routes.ts'
 import sigaaVideo from '../../assets/sigaa-participantes.mp4'
 
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000)
@@ -365,10 +366,11 @@ const ClassPage = () => {
   const navigate = useNavigate()
   const turma = useAsync(() => getClass(db, classId), [classId])
   const action = useAction()
-  const [tab, setTab] = useState('cycles')
+  const { tab, invalid, pathOf, select } = useRouteTab(CLASS_TABS, 'cycles', classPath(classId))
   const [dupOpen, setDupOpen] = useState(false)
   const [dupForm, setDupForm] = useState({ name: '', copyMembers: true })
 
+  if (invalid) return <Navigate to={pathOf('cycles')} replace />
   if (turma.loading && !turma.data) return <Spinner />
   if (turma.error || !turma.data) return <Alert tone="danger">{turma.error ?? 'Turma não encontrada.'}</Alert>
   const data = turma.data
@@ -380,7 +382,7 @@ const ClassPage = () => {
         title={data.name}
         subtitle={<>{[data.subject, data.course, data.campus].filter(Boolean).join(' · ')} {data.year}{data.semester ? `/${data.semester}` : ''} {data.status === 'archived' && <Badge>Arquivada</Badge>}</>}
       />
-      <Tabs items={[{ id: 'cycles', label: 'Ciclos de avaliação' }, { id: 'members', label: 'Alunos' }, { id: 'settings', label: 'Dados da turma' }]} active={tab} onChange={setTab} />
+      <Tabs items={[{ id: 'cycles', label: 'Ciclos de avaliação' }, { id: 'members', label: 'Alunos' }, { id: 'settings', label: 'Dados da turma' }]} active={tab} onChange={(id) => select(id as keyof typeof CLASS_TABS)} />
       <div className="mt-6">
         {tab === 'cycles' && <CyclesTab classId={classId} classActive={data.status === 'active'} />}
         {tab === 'members' && <MembersTab classId={classId} />}

@@ -87,4 +87,14 @@ Cota diária do Spark: 50 mil leituras e 20 mil escritas. Um ciclo completo de 3
 
 ## Hospedagem
 
-O build do Vite usa `base: /avaliaif/` e `HashRouter`, porque o GitHub Pages não reescreve rotas. O workflow [pages.yml](../.github/workflows/pages.yml) publica `frontend/dist` a cada push em `main`. A configuração Web do Firebase vem das variáveis do repositório `VITE_FIREBASE_*`. São valores públicos: a proteção está nas regras. O domínio `leobravoe.github.io` precisa constar nos domínios autorizados do Authentication.
+O build do Vite usa `base: /avaliaif/` e `BrowserRouter` com endereços limpos. Como o GitHub Pages não reescreve rotas, o build publica uma cópia do `index.html` como `404.html`: qualquer caminho carrega o app, e o roteador mostra a página certa. Links antigos com `#/` são convertidos ao abrir o site. O workflow [pages.yml](../.github/workflows/pages.yml) publica `frontend/dist` a cada push em `main`. A configuração Web do Firebase vem das variáveis do repositório `VITE_FIREBASE_*`. São valores públicos: a proteção está nas regras. O domínio `leobravoe.github.io` precisa constar nos domínios autorizados do Authentication.
+
+### Rotas
+
+| Endereço (após `/avaliaif`) | Página |
+| --- | --- |
+| `/servidor/turmas/:turma/{ciclos,alunos,dados}` | Turma, com a aba no último trecho |
+| `/servidor/turmas/:turma/ciclos/:ciclo/{configuracao,projetos,participacao,avaliacoes,resultados,publicacao,relatorios,visao-do-aluno,previa}` | Ciclo do servidor |
+| `/aluno/turmas/:turma/ciclos/:ciclo/resultados/{meu-projeto,todos}` | Resultados do aluno |
+
+Sem a aba, abre a padrão; aba desconhecida ou indisponível redireciona para ela. Filtros ficam na query string (`categoria`, `publico=turma|geral`, `projeto`, `situacao`, `origem`) e são substituídos sem criar histórico; trocar de aba cria. O aluno escolhido na Visão do aluno fica no `sessionStorage`, para o e-mail não ir à URL.

@@ -26,7 +26,7 @@ const emptyProject = (order: number): ProjectInput => ({
 const validUrl = (value: string) => !value || /^https:\/\/\S+$/.test(value)
 
 /** Link que leva o aluno diretamente ao formulário do projeto (após o login). */
-const siteBase = () => `${window.location.origin}${window.location.pathname}`
+const siteBase = () => `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, '')}`
 
 /**
  * Link do QR Code de um projeto. Com votação do público geral, aponta para a página pública, que
@@ -34,10 +34,10 @@ const siteBase = () => `${window.location.origin}${window.location.pathname}`
  */
 const evaluationLink = (classId: string, cycleId: string, projectId: string, publicVoting: boolean) =>
   publicVoting
-    ? `${siteBase()}#/aluno/publico/${classId}/${cycleId}/avaliar/${projectId}`
-    : `${siteBase()}#/aluno/turmas/${classId}/ciclos/${cycleId}/avaliar/${projectId}`
+    ? `${siteBase()}/aluno/publico/${classId}/${cycleId}/avaliar/${projectId}`
+    : `${siteBase()}/aluno/turmas/${classId}/ciclos/${cycleId}/avaliar/${projectId}`
 
-const publicCycleLink = (classId: string, cycleId: string) => `${siteBase()}#/aluno/publico/${classId}/${cycleId}`
+const publicCycleLink = (classId: string, cycleId: string) => `${siteBase()}/aluno/publico/${classId}/${cycleId}`
 
 const QrModal = ({ url, title, onClose }: { url: string | null; title: string; onClose: () => void }) => {
   const [image, setImage] = useState<string | null>(null)

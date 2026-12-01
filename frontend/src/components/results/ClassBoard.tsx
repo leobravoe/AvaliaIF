@@ -3,7 +3,8 @@ import { ArrowDown, ArrowUp, ChevronDown } from 'lucide-react'
 import { type AudienceResult, type Criterion, type EvaluationAudience, type OverviewAudience, formatScore, pickAudience, projectCategory } from '@avaliaif/shared'
 import { CriteriaRadar, DistributionChart, ScoreBars } from '../charts/index.tsx'
 import { Badge, Card, Checkbox, cx } from '../ui/index.tsx'
-import { type CategoryChoice, CategoryFilter, categoriesOf, inCategory, positionsBy } from './CategoryFilter.tsx'
+import { CategoryFilter, categoriesOf, inCategory, positionsBy } from './CategoryFilter.tsx'
+import { useCategoryParam } from '../../utils/routes.ts'
 
 interface BoardEntry extends AudienceResult {
   projectId: string
@@ -34,8 +35,8 @@ type SortKey = 'title' | 'average' | string
 const ClassBoard = ({ entries, ownProjectIds, criteria, scale, overview, audience }: ClassBoardProps) => {
   const own = new Set(ownProjectIds)
   const allRows = useMemo(() => entries.map((entry) => ({ ...entry, ...pickAudience(entry, audience) })), [entries, audience])
-  const [category, setCategory] = useState<CategoryChoice>(null)
   const categories = categoriesOf(allRows)
+  const [category, setCategory] = useCategoryParam(categories)
   const rows = inCategory(allRows, category)
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: 'average', desc: true })
   const [compare, setCompare] = useState<string[]>([])

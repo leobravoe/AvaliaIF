@@ -7,6 +7,7 @@ import { listEvaluations, listModeration, listPublicEvaluations, moderateEvaluat
 import { Alert, Badge, Card, Checkbox, Empty, Field, Input, Select, Spinner } from '../../../components/ui/index.tsx'
 import { formatDateTime } from '../../../utils/format.ts'
 import type { CycleContext } from './types.ts'
+import { useQueryParam } from '../../../utils/routes.ts'
 
 const EvaluationsTab = ({ context }: { context: CycleContext }) => {
   const actor = useActor()
@@ -26,9 +27,16 @@ const EvaluationsTab = ({ context }: { context: CycleContext }) => {
     }
   }, [classId, cycleId])
   const action = useAction()
-  const [project, setProject] = useState('')
-  const [status, setStatus] = useState('submitted')
-  const [origin, setOrigin] = useState('')
+  // Filtros na URL (?projeto=…&situacao=…&origem=…); sem situação, mostra as enviadas.
+  const [rawProject, setRawProject] = useQueryParam('projeto')
+  const [rawStatus, setRawStatus] = useQueryParam('situacao')
+  const [rawOrigin, setRawOrigin] = useQueryParam('origem')
+  const project = rawProject ?? ''
+  const status = rawStatus === null ? 'submitted' : rawStatus === 'todas' ? '' : rawStatus
+  const origin = rawOrigin ?? ''
+  const setProject = (value: string) => setRawProject(value || null)
+  const setStatus = (value: string) => setRawStatus(value === 'submitted' ? null : value || 'todas')
+  const setOrigin = (value: string) => setRawOrigin(value || null)
   const [reasons, setReasons] = useState<Record<string, string>>({})
   const canModerate = cycle.status === 'closed' || cycle.status === 'published'
   const projectTitle = new Map(projects.map((item) => [item.id, item.title]))

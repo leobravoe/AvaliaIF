@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Navigate, useParams } from 'react-router-dom'
 import { PHASE_LABELS, derivePhase, pendingCount } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useAsync } from '../../hooks/useAsync.ts'
@@ -17,6 +17,25 @@ import ReportsTab from './cycle/ReportsTab.tsx'
 import PreviewTab from './cycle/PreviewTab.tsx'
 import StudentViewTab from './cycle/StudentViewTab.tsx'
 import type { CycleContext } from './cycle/types.ts'
+import { CYCLE_TABS, cyclePath, useRouteTab } from '../../utils/routes.ts'
+
+/** Aluno escolhido na "Visão do aluno", guardado só neste navegador (o e-mail não vai para a URL). */
+const viewAsKey = (cycleId: string) => `avaliaif:visao-do-aluno:${cycleId}`
+const readViewAs = (cycleId: string) => {
+  try {
+    return sessionStorage.getItem(viewAsKey(cycleId)) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+const storeViewAs = (cycleId: string, email: string | undefined) => {
+  try {
+    if (email) sessionStorage.setItem(viewAsKey(cycleId), email)
+    else sessionStorage.removeItem(viewAsKey(cycleId))
+  } catch {
+    // Sem armazenamento (ex.: janela privada): a escolha vale só até recarregar.
+  }
+}
 
 const CyclePage = () => {
   const { classId = '', cycleId = '' } = useParams()
@@ -29,14 +48,14 @@ const CyclePage = () => {
     ])
     return { turma, cycle, projects, members }
   }, [classId, cycleId])
-  const [tab, setTab] = useState('config')
-  const [viewAsEmail, setViewAsEmail] = useState<string | undefined>()
+  const { tab, invalid, pathOf, select } = useRouteTab(CYCLE_TABS, 'config', cyclePath(classId, cycleId))
+  const [viewAsEmail, setViewAsEmail] = useState<string | undefined>(() => readViewAs(cycleId))
 
   if (data.loading && !data.data) return <Spinner />
   if (data.error || !data.data) return <Alert tone="danger">{data.error ?? 'Ciclo não encontrado.'}</Alert>
   const { turma, cycle } = data.data
   const phase = derivePhase(cycle.status, cycle.counters, cycle.startAt.toMillis(), cycle.endAt.toMillis(), Date.now())
-  const context: CycleContext = { classId, cycleId, ...data.data, reload: data.reload, viewAs: (email) => { setViewAsEmail(email); setTab('student-view') } }
+  const context: CycleContext = { classId, cycleId, ...data.data, reload: data.reload, viewAs: (email) => { setViewAsEmail(email); storeViewAs(cycleId, email); select('student-view') } }
   const opened = !['draft', 'opening'].includes(cycle.status)
   const done = cycle.counters.submitted + cycle.counters.waived
   const tabs = [
@@ -52,6 +71,8 @@ const CyclePage = () => {
     { id: 'student-view', label: 'Visão do aluno' },
     { id: 'preview', label: 'Prévia ilustrativa' },
   ]
+  // Aba inexistente ou ainda indisponível (ex.: Resultados no rascunho) volta para Configuração.
+  if (invalid || !tabs.some((item) => item.id === tab)) return <Navigate to={pathOf('config')} replace />
 
   return (
     <>
@@ -68,7 +89,7 @@ const CyclePage = () => {
           <Stat label="Conclusão geral" value={formatPercent(cycle.counters.expected ? (done / cycle.counters.expected) * 100 : 0)} />
         </div>
       )}
-      <Tabs items={tabs} active={tabs.some((item) => item.id === tab) ? tab : 'config'} onChange={setTab} />
+      <Tabs items={tabs} active={tab} onChange={(id) => select(id as keyof typeof CYCLE_TABS)} />
       <div className="mt-6">
         {tab === 'config' && <ConfigTab context={context} />}
         {tab === 'projects' && <ProjectsTab context={context} />}
@@ -77,7 +98,7 @@ const CyclePage = () => {
         {opened && tab === 'results' && <ResultsTab context={context} />}
         {opened && tab === 'publication' && <PublicationTab context={context} />}
         {opened && tab === 'reports' && <ReportsTab context={context} />}
-        {tab === 'student-view' && <StudentViewTab key={viewAsEmail} context={context} initialEmail={viewAsEmail} />}
+        {tab === 'student-view' && <StudentViewTab key={viewAsEmail} context={context} initialEmail={viewAsEmail} onSelect={(email) => storeViewAs(cycleId, email)} />}
         {tab === 'preview' && <PreviewTab context={context} />}
       </div>
     </>

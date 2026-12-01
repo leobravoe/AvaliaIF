@@ -11,6 +11,7 @@ import { Alert, Button, Card, Field, Select, Spinner, Stat } from '../../../comp
 import { exportPdf } from '../../../utils/exporters.ts'
 import { projectReportSections } from '../../../utils/projectReport.ts'
 import type { CycleContext } from './types.ts'
+import { useAudienceParam, useQueryParam } from '../../../utils/routes.ts'
 
 type Source = 'simulated' | 'real'
 
@@ -32,8 +33,11 @@ const PreviewTab = ({ context }: { context: CycleContext }) => {
   const [seed, setSeed] = useState(1)
   const [completion, setCompletion] = useState(1)
   const [visibility, setVisibility] = useState(cycle.settings.resultsVisibility)
-  const [projectId, setProjectId] = useState('')
-  const [audience, setAudience] = useState<AudienceFilter>('all')
+  // Projeto e público escolhidos ficam na URL (?projeto=…&publico=…).
+  const [rawProjectId, setRawProjectId] = useQueryParam('projeto')
+  const projectId = rawProjectId ?? ''
+  const setProjectId = (value: string) => setRawProjectId(value || null)
+  const [audience, setAudience] = useAudienceParam()
   const publicVoting = cycle.settings.publicVoting === true
   const action = useAction()
 

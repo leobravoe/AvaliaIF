@@ -21,7 +21,7 @@ const RequireRole = ({ role, children }: { role: Role; children: ReactNode }) =>
   const location = useLocation()
   if (auth.loading) return <Spinner />
   // Guarda o destino (ex.: link público de votação) para voltar a ele depois do login.
-  if (!auth.user) return <Navigate to="/entrar" replace state={{ from: location.pathname }} />
+  if (!auth.user) return <Navigate to="/entrar" replace state={{ from: `${location.pathname}${location.search}` }} />
   if (auth.role !== role) return <Navigate to="/" replace />
   return <Shell><Suspense fallback={<Spinner />}>{children}</Suspense></Shell>
 }
@@ -38,12 +38,13 @@ const App = () => (
     <Route path="/" element={<Home />} />
     <Route path="/entrar" element={<LoginPage />} />
     <Route path="/servidor" element={<RequireRole role="staff"><ClassesPage /></RequireRole>} />
-    <Route path="/servidor/turmas/:classId" element={<RequireRole role="staff"><ClassPage /></RequireRole>} />
-    <Route path="/servidor/turmas/:classId/ciclos/:cycleId" element={<RequireRole role="staff"><StaffCyclePage /></RequireRole>} />
+    {/* O último trecho (:tab) é a aba aberta; sem ele, abre a aba padrão. */}
+    <Route path="/servidor/turmas/:classId/:tab?" element={<RequireRole role="staff"><ClassPage /></RequireRole>} />
+    <Route path="/servidor/turmas/:classId/ciclos/:cycleId/:tab?" element={<RequireRole role="staff"><StaffCyclePage /></RequireRole>} />
     <Route path="/aluno" element={<RequireRole role="student"><StudentHome /></RequireRole>} />
     <Route path="/aluno/turmas/:classId/ciclos/:cycleId" element={<RequireRole role="student"><StudentCyclePage /></RequireRole>} />
     <Route path="/aluno/turmas/:classId/ciclos/:cycleId/avaliar/:projectId" element={<RequireRole role="student"><EvaluatePage /></RequireRole>} />
-    <Route path="/aluno/turmas/:classId/ciclos/:cycleId/resultados" element={<RequireRole role="student"><StudentResultsPage /></RequireRole>} />
+    <Route path="/aluno/turmas/:classId/ciclos/:cycleId/resultados/:tab?" element={<RequireRole role="student"><StudentResultsPage /></RequireRole>} />
     <Route path="/aluno/publico/:classId/:cycleId" element={<RequireRole role="student"><PublicCyclePage /></RequireRole>} />
     <Route path="/aluno/publico/:classId/:cycleId/avaliar/:projectId" element={<RequireRole role="student"><PublicEvaluatePage /></RequireRole>} />
     <Route path="*" element={<Navigate to="/" replace />} />

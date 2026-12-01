@@ -1,12 +1,12 @@
-import { useState } from 'react'
-import { useParams } from 'react-router-dom'
+import { Navigate, useParams } from 'react-router-dom'
 import { pickAudience, pickOverview } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useActor } from '../../contexts/AuthContext.tsx'
 import { useAction, useAsync } from '../../hooks/useAsync.ts'
 import { getClass, getCycle, loadPublishedResults } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
-import { AUDIENCE_LABELS, type AudienceFilter, AudienceSelect, PublishedResults } from '../../components/results/ResultView.tsx'
+import { AUDIENCE_LABELS, AudienceSelect, PublishedResults } from '../../components/results/ResultView.tsx'
+import { RESULT_TABS, studentResultsPath, useAudienceParam, useRouteTab } from '../../utils/routes.ts'
 import { ClassBoard } from '../../components/results/ClassBoard.tsx'
 import { Alert, Badge, Empty, Spinner, Tabs } from '../../components/ui/index.tsx'
 import { exportPdf } from '../../utils/exporters.ts'
@@ -16,14 +16,16 @@ const StudentResultsPage = () => {
   const { classId = '', cycleId = '' } = useParams()
   const actor = useActor()
   const action = useAction()
-  const [audience, setAudience] = useState<AudienceFilter>('all')
-  const [tab, setTab] = useState('mine')
+  // Aba e público ficam na URL: o F5 mantém a mesma visão.
+  const [audience, setAudience] = useAudienceParam()
+  const { tab, invalid, pathOf, select } = useRouteTab(RESULT_TABS, 'mine', studentResultsPath(classId, cycleId), true)
   const data = useAsync(async () => {
     const [turma, cycle] = await Promise.all([getClass(db, classId), getCycle(db, classId, cycleId)])
     if (!cycle.activePublicationId) return { turma, cycle, published: null }
     return { turma, cycle, published: await loadPublishedResults(db, actor, classId, cycleId, cycle.activePublicationId) }
   }, [classId, cycleId, actor.email])
 
+  if (invalid) return <Navigate to={pathOf('mine')} replace />
   if (data.loading && !data.data) return <Spinner />
   if (data.error || !data.data) return <Alert tone="danger">{data.error}</Alert>
   const { turma, cycle, published } = data.data
@@ -44,7 +46,7 @@ const StudentResultsPage = () => {
       )}
       <div className="space-y-6">
         {hasAudiences && <AudienceSelect value={audience} onChange={setAudience} />}
-        {hasBoard && <Tabs items={[{ id: 'mine', label: 'Meu projeto' }, { id: 'all', label: 'Todos os projetos' }]} active={activeTab} onChange={setTab} />}
+        {hasBoard && <Tabs items={[{ id: 'mine', label: 'Meu projeto' }, { id: 'all', label: 'Todos os projetos' }]} active={activeTab} onChange={(id) => select(id as keyof typeof RESULT_TABS)} />}
         {activeTab === 'mine' && (
           <>
             {results.length === 0 && <Empty title="Nenhum resultado para você">Você não integra nenhum projeto avaliado neste ciclo.{hasBoard ? ' Veja os resultados da turma em "Todos os projetos".' : ''}</Empty>}

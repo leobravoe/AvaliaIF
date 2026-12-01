@@ -72,6 +72,14 @@ O ciclo pode aceitar votos de qualquer aluno `@aluno.ifsc.edu.br` (`settings.pub
 
 Ligar ou desligar a opção num ciclo aberto exige pausá-lo para edição.
 
+## 01/12/2026 — Endereços limpos e abas na URL
+
+O site passou de `HashRouter` (`/avaliaif/#/servidor/...`) para `BrowserRouter` (`/avaliaif/servidor/...`), e cada aba e filtro passou a ter endereço, para que o F5 e um link copiado abram exatamente a mesma tela. As consequências:
+
+- **GitHub Pages:** o build copia o `index.html` para `404.html`. Um link direto responde com status 404, mas o navegador mostra o app normalmente; não há servidor nem serviço novo, e o plano Spark não muda.
+- **Links antigos:** endereços e QR Codes com `#/` continuam válidos, porque são convertidos ao carregar.
+- **Privacidade:** o aluno escolhido na Visão do aluno não vai para a URL; fica só no navegador.
+
 ## 01/12/2026 — Categorias de projetos
 
 Cada projeto tem uma categoria (`category`), como "Jogos" ou "Sistemas", informada no cadastro ou na coluna "Categoria" da planilha colada. Projetos sem categoria, inclusive os cadastrados antes do campo existir, valem "Projetos", sem migração no banco: a leitura usa `projectCategory`. As consequências:
