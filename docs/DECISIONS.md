@@ -109,6 +109,10 @@ Na importação de projetos, um integrante informado pelo nome só é aceito se 
 
 O servidor importa os alunos a partir do PDF da página Participantes do SIGAA (impressão do conteúdo selecionado). O e-mail institucional é montado com o Usuário do SIGAA e o domínio de alunos, `@aluno.ifsc.edu.br`, porque é com ele que os alunos entram com Google e que as regras reconhecem o perfil de aluno; `@ifsc.edu.br` identifica servidores. O e-mail pessoal do cartão é descartado. O PDF é lido no navegador com `pdfjs-dist`, carregado só quando usado, sem enviar o arquivo a servidores nem adicionar serviços ao Firebase. A leitura confere o total "Alunos (N)" informado pelo SIGAA e avisa quando ele diverge.
 
+## 01/12/2026 — "Aberto à turma" como visibilidade padrão
+
+Pedido do responsável: ciclos novos começam com `resultsVisibility: 'open'` em `DEFAULT_SETTINGS`. Motivo: a comparação entre todos os projetos é o uso esperado nas turmas. Consequência: ciclos criados a partir de um modelo mantêm a visibilidade do modelo; ciclos existentes não mudam; o servidor ainda pode escolher outro modo antes ou depois de publicar.
+
 ## 01/12/2026 — Resultados abertos à turma
 
 A seção 12.3 da proposta prevê os modos privado, comparativo e compartilhado. Foi acrescentado o modo "Aberto à turma" (`resultsVisibility: 'open'`) para que cada aluno veja e compare os resultados de todos os projetos. A publicação passa a gravar `board/{projectId}`, uma entrada por projeto legível por qualquer aluno ativo da turma. As consequências:

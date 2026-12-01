@@ -48,7 +48,7 @@ const DEFAULT_SETTINGS: CycleSettings = {
   requirePositiveFeedback: false,
   requireImprovementFeedback: false,
   anonymousFeedback: true,
-  resultsVisibility: 'comparative',
+  resultsVisibility: 'open',
   showRanking: false,
   publicationMode: 'manual',
   scoreScale: 10,

@@ -116,6 +116,12 @@ Ajuste: o vídeo de "Importar projetos" também foi regravado com o mouse animad
 | --- | --- |
 | "Visão do aluno" e "Prévia ilustrativa" unidas numa aba com as etapas Avaliação, Resultados publicados e Prévia dos resultados; telas do aluno extraídas para componentes compartilhados com o site do aluno; moldura com a barra do aluno e navegação interna (início, ciclo, avaliação somente leitura, resultados); modo Celular por iframe de 390 px; opções da prévia e etapa na URL; resumo do servidor recolhido; `/previa` redireciona | Unitários (`resultsForStudent`: autor, maiúsculas, quem não integra projeto, aluno em dois projetos, painel só no modo aberto). No navegador, com emuladores: texto da página real do aluno e da Visão do aluno idêntico em "Meu projeto" (3.655 caracteres) e "Todos os projetos" (2.071); formulário sem envio; trilha navegando dentro da moldura; prévia com abas no modo aberto; iframe com o layout de celular; páginas do aluno inalteradas |
 
+## Vídeos da Visão do aluno e visibilidade padrão (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Dois vídeos com o mouse animado na aba Visão do aluno, recolhidos conforme a etapa: "como o aluno avalia" (35 s: ciclo, Avaliar, nota por critério, feedback e envio) e "como o aluno confere os resultados" (36 s: Meu projeto, gráficos, comentários, Todos os projetos, categoria, tabela e comparação). Gravados no site do aluno, com as mesmas telas da Visão do aluno, porque a visão do servidor é somente leitura. Ciclos novos sem modelo começam com a visibilidade "Aberto à turma" | No navegador, com emuladores e contas fictícias: avaliação enviada por um aluno e resultados publicados conferidos por outro; ciclo novo com a visibilidade "Aberto à turma" já selecionada. Testes de regras ajustados para fixar o modo comparativo onde ele é o assunto do teste |
+
 ## Início do servidor revisado (01/12/2026)
 
 | Entrega | Verificação |

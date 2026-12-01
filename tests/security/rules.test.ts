@@ -709,7 +709,7 @@ describe('resultados abertos à turma', () => {
   })
 
   it('nos outros modos não há painel; a visibilidade muda sem reabrir e vale ao republicar', async () => {
-    const { classId, cycleId } = await finish()
+    const { classId, cycleId } = await finish({ resultsVisibility: 'comparative' })
     const first = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
     const s = student(1)
     expect((await loadPublishedResults(s.db, s, classId, cycleId, first.publicationId)).board).toEqual([])
@@ -797,7 +797,7 @@ describe('apuração e publicação', () => {
   })
 
   it('publica versão completa e o aluno lê apenas o próprio projeto e campos liberados', async () => {
-    const { classId, cycleId } = await completeCycle()
+    const { classId, cycleId } = await completeCycle({ resultsVisibility: 'comparative' })
     const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
     const s = student(1)
     const mine = await loadPublishedResults(s.db, s, classId, cycleId, publicationId)
