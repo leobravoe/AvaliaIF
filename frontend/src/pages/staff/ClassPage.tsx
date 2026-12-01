@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Copy, Plus, Upload } from 'lucide-react'
 import {
   DEFAULT_CRITERIA,
+  withDefaultDescriptions,
   DEFAULT_RUBRIC,
   DEFAULT_SETTINGS,
   PHASE_LABELS,
@@ -207,7 +208,7 @@ const CyclesTab = ({ classId, classActive }: { classId: string; classActive: boo
             title: form.title.trim(),
             description: '',
             settings: template?.settings ?? DEFAULT_SETTINGS,
-            criteria: template?.criteria ?? DEFAULT_CRITERIA,
+            criteria: template ? withDefaultDescriptions(template.criteria) : DEFAULT_CRITERIA,
             rubric: template?.rubric ?? DEFAULT_RUBRIC,
             startAt: fromLocalInput(form.startAt),
             endAt: fromLocalInput(form.endAt),

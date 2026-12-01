@@ -7,6 +7,7 @@ import {
   MAX_CRITERIA,
   planOpening,
   planReopen,
+  withDefaultDescriptions,
   slugify,
   validateCycleConfig,
 } from '@avaliaif/shared'
@@ -40,7 +41,8 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
     startAt: toLocalInput(cycle.startAt),
     endAt: toLocalInput(cycle.endAt),
     settings: cycle.settings,
-    criteria: cycle.criteria,
+    // Critérios padrão sem descrição recebem o texto padrão; salvar grava a descrição.
+    criteria: editable ? withDefaultDescriptions(cycle.criteria) : cycle.criteria,
     rubric: cycle.rubric,
   }))
   const [templateName, setTemplateName] = useState('')

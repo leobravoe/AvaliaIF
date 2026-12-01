@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { CheckCircle2, CircleDashed, Eye, MinusCircle, PencilLine } from 'lucide-react'
-import { formatScore, planOpening, rubricLabel, weightedScore } from '@avaliaif/shared'
+import { formatScore, planOpening, rubricLabel, weightedScore, withDefaultDescriptions } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useAsync } from '../../../hooks/useAsync.ts'
 import { listAssignments, listEvaluations, listParticipants } from '../../../services/operations.ts'
@@ -111,7 +111,7 @@ const StudentViewTab = ({ context, initialEmail }: { context: CycleContext; init
           <div className="space-y-4 text-sm">
             <p className="rounded-lg bg-sky-50 p-2 text-xs text-sky-900">Visualização do servidor: campos desativados{evaluation ? `; respostas atuais do aluno (${evaluation.status === 'submitted' ? 'enviada' : 'rascunho'})` : ''}.</p>
             {project.description && <p className="whitespace-pre-wrap">{project.description}</p>}
-            {cycle.criteria.map((criterion) => {
+            {withDefaultDescriptions(cycle.criteria).map((criterion) => {
               const value = evaluation?.scores[criterion.id]
               return (
                 <div key={criterion.id}>

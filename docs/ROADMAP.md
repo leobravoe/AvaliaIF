@@ -48,6 +48,12 @@
 | --- | --- |
 | "Pausar avaliações e editar" na Configuração; reabertura com prévia do que é mantido, criado e removido | Teste nos emuladores: envios, rascunho e dispensa preservados; aluno bloqueado durante a edição; critérios fixos com envios; projeto excluído e aluno incluído; cancelamento volta à edição; apuração final sem inconsistências. No navegador: pausa, aluno vê "Avaliações pausadas" com o rascunho intacto, reabertura mantém 115 envios |
 
+## Descrições dos critérios padrão (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Critérios padrão com "Descrição para o aluno" preenchida; descrições vazias de critérios padrão são completadas ao editar e exibidas ao aluno, sem sobrescrever texto do servidor | Teste unitário; o ciclo real (4 critérios, aberto) teve as quatro descrições preenchidas no Firestore, sem alterar ids, pesos, notas máximas, estado ou contadores |
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

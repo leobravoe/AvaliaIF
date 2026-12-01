@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { ExternalLink } from 'lucide-react'
-import { MAX_FEEDBACK_LENGTH, assignmentIdFor, formatScore, rubricLabel, weightedScore } from '@avaliaif/shared'
+import { MAX_FEEDBACK_LENGTH, assignmentIdFor, formatScore, rubricLabel, weightedScore, withDefaultDescriptions } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useActor } from '../../contexts/AuthContext.tsx'
 import { useAction } from '../../hooks/useAsync.ts'
@@ -151,7 +151,7 @@ const EvaluatePage = () => {
           <Card title="Notas por critério">
             <fieldset disabled={!editable} className="space-y-5">
               <legend className="sr-only">Notas por critério</legend>
-              {cycle.criteria.map((criterion) => {
+              {withDefaultDescriptions(cycle.criteria).map((criterion) => {
                 const raw = form.scores[criterion.id] ?? ''
                 const value = parsed.scores[criterion.id]
                 const label = value !== undefined ? rubricLabel((value / criterion.maxScore) * cycle.settings.scoreScale, cycle.settings.scoreScale, cycle.rubric) : ''

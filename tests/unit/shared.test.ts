@@ -278,3 +278,20 @@ describe('reabertura de ciclo editado', () => {
     expect(result.keep.length + result.create.length).toBe(plan.assignments.length)
   })
 })
+
+describe('descrições dos critérios padrão', () => {
+  it('vêm preenchidas e completam só as vazias, sem sobrescrever texto do servidor', async () => {
+    const { DEFAULT_CRITERION_DESCRIPTIONS, withDefaultDescriptions } = await import('@avaliaif/shared')
+    for (const criterion of DEFAULT_CRITERIA) expect(criterion.description.length).toBeGreaterThan(40)
+    const stored = [
+      { ...DEFAULT_CRITERIA[0]!, description: '' },
+      { ...DEFAULT_CRITERIA[1]!, description: 'Texto próprio do servidor' },
+      { id: 'outro', name: 'Outro', description: '', weight: 1, maxScore: 10 },
+    ]
+    expect(withDefaultDescriptions(stored).map((c) => c.description)).toEqual([
+      DEFAULT_CRITERION_DESCRIPTIONS.criatividade,
+      'Texto próprio do servidor',
+      '',
+    ])
+  })
+})

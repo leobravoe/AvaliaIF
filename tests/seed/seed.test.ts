@@ -67,7 +67,7 @@ it('popula os emuladores', async () => {
     title: 'Apresentação dos projetos finais',
     description: 'Avalie cada projeto pelos critérios abaixo. Seja específico nos comentários.',
     settings: DEFAULT_SETTINGS,
-    criteria: DEFAULT_CRITERIA.map((criterion) => ({ ...criterion, description: `Considere ${criterion.name.toLowerCase()} do projeto.` })),
+    criteria: DEFAULT_CRITERIA,
     rubric: DEFAULT_RUBRIC,
     startAt: new Date(Date.now() - 3600_000),
     endAt: new Date(Date.now() + 7 * 86_400_000),

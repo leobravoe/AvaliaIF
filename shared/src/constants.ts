@@ -50,13 +50,31 @@ const DEFAULT_SETTINGS: CycleSettings = {
   academicComposition: { enabled: false, peerWeight: 0.4, publishToStudents: false },
 }
 
+/** Orientação exibida ao aluno em cada critério padrão (campo "Descrição para o aluno"). */
+const DEFAULT_CRITERION_DESCRIPTIONS: Record<string, string> = {
+  criatividade: 'Avalie se o projeto traz ideias originais, soluções diferentes das óbvias ou uma abordagem nova para o problema, e se usa as tecnologias e os recursos de forma criativa.',
+  qualidade: 'Avalie se o projeto funciona corretamente e sem erros aparentes, e se demonstra boa organização técnica: código, estrutura, desempenho e uso adequado das tecnologias escolhidas.',
+  usabilidade: 'Avalie se o projeto é fácil de usar: interface clara, navegação intuitiva, mensagens que ajudam o usuário e bom funcionamento em diferentes dispositivos.',
+  apresentacao: 'Avalie a apresentação da equipe: clareza ao explicar o projeto, organização, domínio do conteúdo, uso do tempo e respostas às perguntas.',
+  relevancia: 'Avalie a importância do problema tratado e o quanto o projeto pode ser útil para seus usuários, para a comunidade ou para a área de estudo.',
+}
+
 const DEFAULT_CRITERIA: Criterion[] = [
-  { id: 'criatividade', name: 'Criatividade e inovação', description: '', weight: 20, maxScore: 10 },
-  { id: 'qualidade', name: 'Qualidade técnica', description: '', weight: 30, maxScore: 10 },
-  { id: 'usabilidade', name: 'Usabilidade', description: '', weight: 20, maxScore: 10 },
-  { id: 'apresentacao', name: 'Apresentação', description: '', weight: 20, maxScore: 10 },
-  { id: 'relevancia', name: 'Relevância do projeto', description: '', weight: 10, maxScore: 10 },
+  { id: 'criatividade', name: 'Criatividade e inovação', description: DEFAULT_CRITERION_DESCRIPTIONS.criatividade!, weight: 20, maxScore: 10 },
+  { id: 'qualidade', name: 'Qualidade técnica', description: DEFAULT_CRITERION_DESCRIPTIONS.qualidade!, weight: 30, maxScore: 10 },
+  { id: 'usabilidade', name: 'Usabilidade', description: DEFAULT_CRITERION_DESCRIPTIONS.usabilidade!, weight: 20, maxScore: 10 },
+  { id: 'apresentacao', name: 'Apresentação', description: DEFAULT_CRITERION_DESCRIPTIONS.apresentacao!, weight: 20, maxScore: 10 },
+  { id: 'relevancia', name: 'Relevância do projeto', description: DEFAULT_CRITERION_DESCRIPTIONS.relevancia!, weight: 10, maxScore: 10 },
 ]
+
+/**
+ * Preenche a descrição vazia de critérios padrão (reconhecidos pelo identificador) com o texto
+ * padrão. Descrições já escritas pelo servidor nunca são substituídas.
+ */
+const withDefaultDescriptions = (criteria: Criterion[]): Criterion[] =>
+  criteria.map((criterion) => (criterion.description.trim() || !DEFAULT_CRITERION_DESCRIPTIONS[criterion.id]
+    ? criterion
+    : { ...criterion, description: DEFAULT_CRITERION_DESCRIPTIONS[criterion.id]! }))
 
 /** Faixas expressas como fração da escala: 0–20%, 20–40% etc. */
 const DEFAULT_RUBRIC: RubricBand[] = [
@@ -93,6 +111,8 @@ export {
   AUDIT_ACTIONS,
   DEFAULT_SETTINGS,
   DEFAULT_CRITERIA,
+  DEFAULT_CRITERION_DESCRIPTIONS,
+  withDefaultDescriptions,
   DEFAULT_RUBRIC,
   DISTRIBUTION_BANDS,
 }
