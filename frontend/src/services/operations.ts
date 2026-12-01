@@ -54,6 +54,7 @@ import {
   normalizeEmail,
   planOpening,
   planProjectSync,
+  planReopen,
   planRosterSync,
   roleForEmail,
   validateCycleConfig,
@@ -302,7 +303,7 @@ const createCycle = async (db: Firestore, classId: string, input: CycleConfigInp
 
 const updateCycleConfig = async (db: Firestore, classId: string, cycleId: string, input: CycleConfigInput) => {
   const current = await getCycle(db, classId, cycleId)
-  if (current.status !== 'draft') throw new OperationError('A configuração fica bloqueada após a abertura do ciclo.')
+  if (current.status !== 'draft' && current.status !== 'editing') throw new OperationError('A configuração só pode ser alterada no rascunho ou com o ciclo em edição.')
   await updateDoc(cycleRef(db, classId, cycleId), { ...configFields(input, current.criteriaVersion), updatedAt: serverTimestamp() })
 }
 
@@ -455,9 +456,40 @@ interface OpenOptions {
  * dos participantes e as atribuições com identificadores determinísticos, em lotes; (3) passa a
  * "open" com o total esperado e auditoria. Repetir após uma interrupção não duplica atribuições.
  */
+/** Plano da abertura e, se o ciclo já foi aberto antes, o que a reabertura preserva e altera. */
+const planCycleOpening = async (db: Firestore, classId: string, cycleId: string) => {
+  const cycle = await getCycle(db, classId, cycleId)
+  const errors = validateCycleConfig({
+    title: cycle.title,
+    criteria: cycle.criteria,
+    rubric: cycle.rubric,
+    settings: cycle.settings,
+    startAt: cycle.startAt.toDate(),
+    endAt: cycle.endAt.toDate(),
+  })
+  const members = (await listMembers(db, classId)).filter((member) => member.status === 'active')
+  const projects = await listProjects(db, classId, cycleId)
+  const plan = planOpening(members, projects, cycle.settings.allowSelfEvaluation)
+  const reopen = cycle.openedAt
+    ? planReopen(await listAssignments(db, classId, cycleId), (await listEvaluations(db, classId, cycleId)).map((item) => ({ id: item.id, status: item.status })), plan)
+    : null
+  return { cycle, plan, reopen, errors: [...errors, ...plan.errors] }
+}
+
+/**
+ * Pausa um ciclo aberto para edição. Avaliações enviadas, rascunhos e dispensas são preservados;
+ * as regras bloqueiam novas avaliações até a reabertura.
+ */
+const startEditing = (db: Firestore, actor: Actor, classId: string, cycleId: string, reason: string) =>
+  auditedTransition(db, actor, classId, cycleId, 'cycle.edit', reason.trim(), (cycle) => {
+    if (cycle.status !== 'open') throw new OperationError('Somente ciclos em avaliação podem entrar em edição.')
+    return { status: 'editing' }
+  })
+
 const openCycle = async (db: Firestore, actor: Actor, classId: string, cycleId: string, options: OpenOptions = {}) => {
   let cycle = await getCycle(db, classId, cycleId)
-  if (cycle.status !== 'draft' && cycle.status !== 'opening') throw new OperationError('O ciclo já foi aberto.')
+  if (!['draft', 'opening', 'editing'].includes(cycle.status)) throw new OperationError('O ciclo já foi aberto.')
+  if (cycle.openedAt) return reopenEditedCycle(db, actor, classId, cycleId)
   const errors = validateCycleConfig({
     title: cycle.title,
     criteria: cycle.criteria,
@@ -537,7 +569,67 @@ const openCycle = async (db: Firestore, actor: Actor, classId: string, cycleId: 
   return { participants: plan.participants.length, assignments: plan.assignments.length, warnings: plan.warnings }
 }
 
+type BatchOperation = (batch: ReturnType<typeof writeBatch>) => void
+
+/**
+ * Reabre um ciclo editado: mantém intactas as atribuições que continuam valendo (com avaliações,
+ * rascunhos e dispensas), cria as novas, remove as que deixaram de existir e recalcula os
+ * contadores. Retomável: repetir após uma interrupção chega ao mesmo resultado.
+ */
+const reopenEditedCycle = async (db: Firestore, actor: Actor, classId: string, cycleId: string) => {
+  const { cycle, plan, reopen, errors } = await planCycleOpening(db, classId, cycleId)
+  if (errors.length) throw new OperationError('A configuração não pode ser reaberta.', errors)
+  if (cycle.status === 'editing') await updateDoc(cycleRef(db, classId, cycleId), { status: 'opening', updatedAt: serverTimestamp() })
+  const changes = reopen!
+  const plannedParticipants = new Set(plan.participants.map((participant) => participant.email))
+  const staleParticipants = (await getDocs(cycleCollection(db, classId, cycleId, 'participants'))).docs.filter((item) => !plannedParticipants.has(item.id))
+  const assignmentRef = (id: string) => doc(db, 'classes', classId, 'cycles', cycleId, 'assignments', id)
+  const operations: BatchOperation[] = [
+    ...changes.remove.map((id): BatchOperation => (batch) => batch.delete(assignmentRef(id))),
+    ...staleParticipants.map((item): BatchOperation => (batch) => batch.delete(item.ref)),
+    ...plan.participants.map((participant): BatchOperation => (batch) =>
+      batch.set(doc(db, 'classes', classId, 'cycles', cycleId, 'participants', participant.email), { ...participant, createdAt: serverTimestamp() })),
+    ...changes.create.map((assignment): BatchOperation => (batch) =>
+      batch.set(assignmentRef(assignment.id), {
+        participantEmail: assignment.participantEmail,
+        participantName: assignment.participantName,
+        projectId: assignment.projectId,
+        status: 'pending',
+        required: true,
+        waiverReason: null,
+        waivedBy: null,
+        waivedAt: null,
+        waiverAuditId: null,
+        createdAt: serverTimestamp(),
+      })),
+  ]
+  for (const part of chunk(operations)) {
+    const batch = writeBatch(db)
+    for (const operation of part) operation(batch)
+    await batch.commit()
+  }
+  const audit = auditRef(db, classId)
+  const summary = `Reabertura: ${changes.keep.length} atribuições mantidas, ${changes.create.length} novas, ${changes.remove.length} removidas; ${changes.counters.submitted} avaliações enviadas preservadas`
+  const finalBatch = writeBatch(db)
+  finalBatch.set(audit, auditData(actor, 'cycle.open', cycleId, cycleId, summary))
+  finalBatch.update(cycleRef(db, classId, cycleId), {
+    status: 'open',
+    counters: changes.counters,
+    openedAt: serverTimestamp(),
+    lastAuditId: audit.id,
+    updatedAt: serverTimestamp(),
+  })
+  await finalBatch.commit()
+  return { participants: plan.participants.length, assignments: plan.assignments.length, warnings: plan.warnings, reopen: changes }
+}
+
 const cancelOpening = async (db: Firestore, classId: string, cycleId: string) => {
+  const cycle = await getCycle(db, classId, cycleId)
+  if (cycle.openedAt) {
+    // Ciclo já aberto antes: volta à edição sem apagar atribuições, avaliações ou dispensas.
+    await updateDoc(cycleRef(db, classId, cycleId), { status: 'editing', updatedAt: serverTimestamp() })
+    return
+  }
   await updateDoc(cycleRef(db, classId, cycleId), { status: 'draft', updatedAt: serverTimestamp() })
   const refs = [
     ...(await getDocs(cycleCollection(db, classId, cycleId, 'assignments'))).docs.map((item) => item.ref),
@@ -1012,6 +1104,8 @@ export {
   importProjects,
   duplicateCycle,
   openCycle,
+  planCycleOpening,
+  startEditing,
   cancelOpening,
   extendDeadline,
   closeCycle,

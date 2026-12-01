@@ -143,6 +143,48 @@ const planOpening = (members: RosterMember[], projects: ProjectRef[], allowSelfE
   return { participants, assignments, warnings, errors }
 }
 
+interface ReopenPlan {
+  /** Atribuições que continuam valendo e são mantidas intactas (com dispensa, se houver). */
+  keep: string[]
+  /** Atribuições novas (projeto ou aluno incluído na edição). */
+  create: PlannedAssignment[]
+  /** Atribuições que deixam de existir (projeto excluído, aluno fora da turma). */
+  remove: string[]
+  counters: { expected: number; submitted: number; waived: number }
+  /** Avaliações enviadas que deixam de contar porque a atribuição foi removida. */
+  ignoredSubmitted: number
+  /** Rascunhos guardados que deixam de aparecer pelo mesmo motivo. */
+  ignoredDrafts: number
+}
+
+/**
+ * Compara as atribuições gravadas com o novo plano, ao reabrir um ciclo editado. O que continua
+ * valendo é preservado (avaliações enviadas, rascunhos e dispensas); o resto é recalculado.
+ */
+const planReopen = (
+  existing: Array<{ id: string; status: 'pending' | 'waived' }>,
+  evaluations: Array<{ id: string; status: 'draft' | 'submitted' }>,
+  plan: OpeningPlan,
+): ReopenPlan => {
+  const planned = new Map(plan.assignments.map((assignment) => [assignment.id, assignment]))
+  const current = new Map(existing.map((assignment) => [assignment.id, assignment]))
+  const keep = existing.filter((assignment) => planned.has(assignment.id)).map((assignment) => assignment.id)
+  const kept = new Set(keep)
+  const submitted = evaluations.filter((evaluation) => evaluation.status === 'submitted')
+  return {
+    keep,
+    create: plan.assignments.filter((assignment) => !current.has(assignment.id)),
+    remove: existing.filter((assignment) => !planned.has(assignment.id)).map((assignment) => assignment.id),
+    counters: {
+      expected: plan.assignments.length,
+      submitted: submitted.filter((evaluation) => kept.has(evaluation.id) && current.get(evaluation.id)!.status === 'pending').length,
+      waived: keep.filter((id) => current.get(id)!.status === 'waived').length,
+    },
+    ignoredSubmitted: submitted.filter((evaluation) => !planned.has(evaluation.id)).length,
+    ignoredDrafts: evaluations.filter((evaluation) => evaluation.status === 'draft' && !planned.has(evaluation.id)).length,
+  }
+}
+
 /** Divide escritas em lotes que respeitam o limite do Firestore. */
 const chunk = <T>(items: T[], size = WRITE_BATCH_LIMIT): T[][] => {
   const chunks: T[][] = []
@@ -153,6 +195,7 @@ const chunk = <T>(items: T[], size = WRITE_BATCH_LIMIT): T[][] => {
 type CyclePhase =
   | 'draft'
   | 'opening'
+  | 'editing'
   | 'scheduled'
   | 'evaluating'
   | 'awaiting'
@@ -164,6 +207,7 @@ type CyclePhase =
 const PHASE_LABELS: Record<CyclePhase, string> = {
   draft: 'Rascunho',
   opening: 'Abrindo',
+  editing: 'Em edição — avaliações pausadas',
   scheduled: 'Agendado',
   evaluating: 'Em avaliação',
   awaiting: 'Aguardando pendências',
@@ -183,6 +227,8 @@ const derivePhase = (status: CycleStatus, counters: CycleCounters, startAt: numb
       return 'draft'
     case 'opening':
       return 'opening'
+    case 'editing':
+      return 'editing'
     case 'closed':
       return 'review'
     case 'published':
@@ -204,9 +250,10 @@ export {
   validateCycleConfig,
   criteriaIndex,
   planOpening,
+  planReopen,
   chunk,
   derivePhase,
   pendingCount,
   PHASE_LABELS,
 }
-export type { ConfigInput, RosterMember, ProjectRef, PlannedAssignment, PlannedParticipant, OpeningPlan, CyclePhase }
+export type { ReopenPlan, ConfigInput, RosterMember, ProjectRef, PlannedAssignment, PlannedParticipant, OpeningPlan, CyclePhase }

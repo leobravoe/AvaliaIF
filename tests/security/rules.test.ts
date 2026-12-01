@@ -47,6 +47,9 @@ import {
   listOwnClasses,
   relaxRequirement,
   waiveStudents,
+  startEditing,
+  cancelOpening,
+  deleteProject,
 } from '../../frontend/src/services/operations.ts'
 import { type Person, fullScores, hour, person, seedClass, setupEnvironment, studentEmail, teams } from './helpers.ts'
 
@@ -277,7 +280,7 @@ describe('abertura do ciclo e atribuições', () => {
     await assertFails(updateDoc(cycleRef, { 'settings.allowSelfEvaluation': true, updatedAt: serverTimestamp() }))
     await assertFails(updateDoc(cycleRef, { 'criteriaMax.qualidade': 100, updatedAt: serverTimestamp() }))
     await assertFails(updateDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId, 'projects', 'p1'), { title: 'Novo', updatedAt: serverTimestamp() }))
-    await expect(updateCycleConfig(staff.db, classId, cycleId, {} as never)).rejects.toThrow('bloqueada')
+    await expect(updateCycleConfig(staff.db, classId, cycleId, {} as never)).rejects.toThrow('com o ciclo em edição')
   })
 
   it('aluno não altera obrigações, contadores ou estado do ciclo', async () => {
@@ -486,6 +489,81 @@ describe('participação, dispensa e encerramento', () => {
     const id = assignmentIdFor('p1', s.email)
     await saveEvaluation(s.db, s, classId, cycleId, id, { scores: fullScores(), feedback, submit: true })
     await expect(waiveAssignment(staff.db, staff, classId, cycleId, id, 'Motivo qualquer')).rejects.toThrow('já foi enviada')
+  })
+})
+
+describe('edição de ciclo aberto', () => {
+  it('pausa as avaliações, permite editar e reabre preservando o que foi salvo', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    // Antes da pausa: envios em p1 e p5, um rascunho e uma dispensa.
+    for (let n = 7; n <= 12; n += 1) {
+      const s = student(n)
+      await saveEvaluation(s.db, s, classId, cycleId, assignmentIdFor('p1', s.email), { scores: fullScores(8), feedback, submit: true })
+    }
+    const author = student(1)
+    await saveEvaluation(author.db, author, classId, cycleId, assignmentIdFor('p5', author.email), { scores: fullScores(6), feedback, submit: true })
+    const drafter = student(13)
+    await saveEvaluation(drafter.db, drafter, classId, cycleId, assignmentIdFor('p1', drafter.email), { scores: { qualidade: 7 }, feedback, submit: false })
+    await waiveAssignment(staff.db, staff, classId, cycleId, assignmentIdFor('p1', studentEmail(30)), 'Desistiu do curso')
+
+    // Aluno não pausa o ciclo; servidor pausa com auditoria.
+    await assertFails(startEditing(student(2).db, student(2), classId, cycleId, ''))
+    await startEditing(staff.db, staff, classId, cycleId, 'Corrigir projetos')
+    expect((await getCycle(staff.db, classId, cycleId)).status).toBe('editing')
+
+    // Avaliações bloqueadas, mas o aluno vê o ciclo e o que salvou.
+    await assertFails(rawSubmit(student(14), classId, cycleId, assignmentIdFor('p1', studentEmail(14)), 1))
+    await assertFails(saveEvaluation(drafter.db, drafter, classId, cycleId, assignmentIdFor('p1', drafter.email), { scores: { qualidade: 9 }, feedback, submit: false }))
+    await assertSucceeds(getDoc(doc(drafter.db, 'classes', classId, 'cycles', cycleId)))
+    expect((await listMyEvaluations(drafter.db, drafter, classId, cycleId))[0]!.scores).toEqual({ qualidade: 7 })
+
+    // Com envios, critérios e notas máximas ficam fixos; pesos, textos e prazos mudam.
+    const cycle = await getCycle(staff.db, classId, cycleId)
+    const base = { title: cycle.title, description: cycle.description, settings: cycle.settings, rubric: cycle.rubric, startAt: cycle.startAt.toDate(), endAt: cycle.endAt.toDate() }
+    await assertSucceeds(updateCycleConfig(staff.db, classId, cycleId, { ...base, title: 'Projetos finais (corrigido)', criteria: cycle.criteria.map((c) => ({ ...c, weight: c.weight + 5 })) }))
+    await assertFails(updateCycleConfig(staff.db, classId, cycleId, { ...base, criteria: cycle.criteria.map((c) => ({ ...c, maxScore: 5 })) }))
+    await assertFails(updateCycleConfig(staff.db, classId, cycleId, { ...base, criteria: cycle.criteria.slice(1) }))
+
+    // Projetos voltam a ser editáveis: p5 excluído; aluno novo na turma.
+    await assertSucceeds(deleteProject(staff.db, classId, cycleId, 'p5'))
+    await importMembers(staff.db, classId, [{ email: 'tardio@aluno.ifsc.edu.br', name: 'Tardio', studentNumber: '' }])
+
+    // Reabertura interrompida volta à edição sem apagar nada.
+    await updateDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId), { status: 'opening', updatedAt: serverTimestamp() })
+    await cancelOpening(staff.db, classId, cycleId)
+    expect((await getCycle(staff.db, classId, cycleId)).status).toBe('editing')
+    expect((await listAssignments(staff.db, classId, cycleId)).length).toBe(120)
+
+    const reopened = await openCycle(staff.db, staff, classId, cycleId)
+    const after = await getCycle(staff.db, classId, cycleId)
+    expect(after.status).toBe('open')
+    expect(after.title).toBe('Projetos finais (corrigido)')
+    // 31 alunos, 4 projetos: membros de p1..p4 avaliam 3; membros de p5 e o novo avaliam 4.
+    expect(after.counters).toEqual({ expected: 24 * 3 + 7 * 4, submitted: 6, waived: 1 })
+    expect('reopen' in reopened && reopened.reopen.ignoredSubmitted).toBe(1)
+
+    // O rascunho continua lá e volta a poder ser enviado; o aluno novo pode avaliar.
+    await assertSucceeds(saveEvaluation(drafter.db, drafter, classId, cycleId, assignmentIdFor('p1', drafter.email), { scores: fullScores(9), feedback, submit: true }))
+    const late = person(env, 'tardio', 'tardio@aluno.ifsc.edu.br')
+    await assertSucceeds(saveEvaluation(late.db, late, classId, cycleId, assignmentIdFor('p1', late.email), { scores: fullScores(7), feedback, submit: true }))
+    expect((await getCycle(staff.db, classId, cycleId)).counters.submitted).toBe(8)
+
+    // A apuração ignora a avaliação do projeto excluído e não aponta inconsistência de contagem.
+    const review = await calculateReview(staff.db, staff, classId, cycleId).catch(() => null)
+    expect(review).toBeNull() // ainda aberto: a apuração gravada exige encerramento
+    await relaxRequirement(staff.db, staff, classId, cycleId, 'Teste de reabertura')
+    await closeCycle(staff.db, staff, classId, cycleId)
+    const final = await calculateReview(staff.db, staff, classId, cycleId)
+    expect(final.issues).toEqual([])
+    expect(final.ignoredEvaluations).toBe(1)
+    expect(final.projects.find((p) => p.projectId === 'p1')!.statistics!.validEvaluations).toBe(8)
+    const audit = await getDocs(query(collection(staff.db, 'classes', classId, 'auditLogs'), where('action', '==', 'cycle.edit')))
+    expect(audit.docs.map((item) => item.data().reason)).toEqual(['Corrigir projetos'])
+  })
+
+  it('só ciclos em avaliação entram em edição', async () => {
+    const draft = await seedClass(staff, { open: false })
+    await expect(startEditing(staff.db, staff, draft.classId, draft.cycleId, '')).rejects.toThrow('Somente ciclos em avaliação')
   })
 })
 

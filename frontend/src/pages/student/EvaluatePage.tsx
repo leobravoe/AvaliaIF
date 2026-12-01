@@ -145,7 +145,7 @@ const EvaluatePage = () => {
           </div>
         </Card>
         <form onSubmit={(event) => { event.preventDefault(); void persist(true) }} className="space-y-6">
-          {!windowOpen && <Alert tone="info">{cycle.status === 'open' && now < cycle.startAt.toMillis() ? `As avaliações abrem em ${formatDateTime(cycle.startAt)}.` : 'O período de avaliação está fechado. Você pode apenas consultar sua resposta.'}</Alert>}
+          {!windowOpen && <Alert tone="info">{cycle.status === 'editing' ? 'As avaliações estão pausadas enquanto o servidor ajusta o ciclo. O que você salvou está preservado; volte quando ele reabrir.' : cycle.status === 'open' && now < cycle.startAt.toMillis() ? `As avaliações abrem em ${formatDateTime(cycle.startAt)}.` : 'O período de avaliação está fechado. Você pode apenas consultar sua resposta.'}</Alert>}
           {windowOpen && submitted && !cycle.settings.allowEvaluationEditing && <Alert tone="info">Este ciclo não permite editar avaliações enviadas.</Alert>}
           {dirty && <Alert tone="pending">Há alterações ainda não salvas no servidor. Elas estão guardadas neste navegador.</Alert>}
           <Card title="Notas por critério">

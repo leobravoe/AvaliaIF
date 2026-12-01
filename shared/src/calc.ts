@@ -109,6 +109,8 @@ interface ReviewOutput {
   classStatistics: Statistics | null
   classCriterionAverages: Record<string, number | null>
   issues: ConsistencyIssue[]
+  /** Avaliações enviadas para atribuições que não existem mais (removidas ao editar o ciclo). */
+  ignoredEvaluations: number
 }
 
 const average = (values: number[]): number | null =>
@@ -121,15 +123,14 @@ const average = (values: number[]): number | null =>
 const computeReview = (input: ReviewInput): ReviewOutput => {
   const issues: ConsistencyIssue[] = []
   const assignments = new Map(input.assignments.map((assignment) => [assignment.id, assignment]))
-  const submitted = input.evaluations.filter((evaluation) => evaluation.status === 'submitted')
+  // Avaliações cuja atribuição foi removida ao editar o ciclo (projeto excluído, aluno fora da
+  // turma) ficam guardadas, mas não contam: só o servidor remove atribuições, e só em edição.
+  const submitted = input.evaluations.filter((evaluation) => evaluation.status === 'submitted' && assignments.has(evaluation.id))
+  const ignoredEvaluations = input.evaluations.filter((evaluation) => evaluation.status === 'submitted' && !assignments.has(evaluation.id)).length
   const valid: Array<ReviewEvaluation & { score: number }> = []
 
   for (const evaluation of submitted) {
-    const assignment = assignments.get(evaluation.id)
-    if (!assignment) {
-      issues.push({ code: 'orphan-evaluation', message: `Avaliação ${evaluation.id} sem atribuição correspondente.` })
-      continue
-    }
+    const assignment = assignments.get(evaluation.id)!
     if (assignment.projectId !== evaluation.projectId) {
       issues.push({ code: 'project-mismatch', message: `Avaliação ${evaluation.id} aponta para outro projeto.` })
       continue
@@ -207,7 +208,7 @@ const computeReview = (input: ReviewInput): ReviewOutput => {
       })),
     ]),
   )
-  return { projects, classStatistics: describe(projectAverages), classCriterionAverages, issues }
+  return { projects, classStatistics: describe(projectAverages), classCriterionAverages, issues, ignoredEvaluations }
 }
 
 /** Composição opcional da nota acadêmica (seção 13.1). Distinta da nota entre pares (RN36). */

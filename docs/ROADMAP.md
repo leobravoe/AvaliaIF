@@ -42,6 +42,12 @@
 | Dispensa em lote na Participação, com atalho para quem não enviou nenhuma avaliação | Testes nos emuladores (8 dispensas, 8 registros de auditoria) e no navegador (5 avaliações de 2 alunos de uma vez) |
 | "Permitir encerrar com pendências" com justificativa auditada | Testes: aluno e justificativa vazia recusados, outras configurações bloqueadas, encerramento e publicação com 21 avaliações válidas |
 
+## Edição de ciclo aberto (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| "Pausar avaliações e editar" na Configuração; reabertura com prévia do que é mantido, criado e removido | Teste nos emuladores: envios, rascunho e dispensa preservados; aluno bloqueado durante a edição; critérios fixos com envios; projeto excluído e aluno incluído; cancelamento volta à edição; apuração final sem inconsistências. No navegador: pausa, aluno vê "Avaliações pausadas" com o rascunho intacto, reabertura mantém 115 envios |
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

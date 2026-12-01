@@ -10,7 +10,7 @@ interface TimestampLike {
 }
 
 type Role = 'staff' | 'student'
-type CycleStatus = 'draft' | 'opening' | 'open' | 'closed' | 'published' | 'archived'
+type CycleStatus = 'draft' | 'opening' | 'open' | 'editing' | 'closed' | 'published' | 'archived'
 type ResultsVisibility = 'private' | 'comparative' | 'shared'
 type ClassStatus = 'active' | 'archived'
 

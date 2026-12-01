@@ -27,7 +27,7 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 
 ## Estados do ciclo
 
-`draft` → `opening` → `open` → `closed` → `published` → `archived`. As fases "Agendado", "Aguardando pendências" e "Pronto para encerramento" são derivadas do relógio e dos contadores por `derivePhase` em [shared/src/cycle.ts](../shared/src/cycle.ts).
+`draft` → `opening` → `open` → `closed` → `published` → `archived`, com o desvio `open` → `editing` → `opening` → `open` para corrigir um ciclo em andamento. As fases "Agendado", "Aguardando pendências" e "Pronto para encerramento" são derivadas do relógio e dos contadores por `derivePhase` em [shared/src/cycle.ts](../shared/src/cycle.ts).
 
 | Transição | Condição verificada pelas regras |
 | --- | --- |
@@ -36,6 +36,9 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 | aberto → aberto (prazo) | Novo `endAt` posterior ao atual, auditoria `cycle.extend`. |
 | aberto → aberto (dispensa) | +1 em `waived`, atribuição pendente passa a dispensada na mesma requisição, justificativa com 5+ caracteres, sem avaliação enviada, auditoria `assignment.waive`. |
 | aberto → aberto (flexibilização) | Só `settings.requireAllEvaluations` muda, de verdadeiro para falso, com auditoria `cycle.relax` e justificativa com 5+ caracteres. |
+| aberto → em edição | Só o estado muda, com auditoria `cycle.edit`. As avaliações dos alunos passam a ser recusadas (exigem `open`). |
+| em edição → em edição ou abrindo | Configuração e projetos editáveis como no rascunho; com envios, `criteriaIds`, `criteriaMax` e `criteriaVersion` não mudam. |
+| abrindo → aberto (reabertura) | Se o ciclo já foi aberto (`openedAt`), os contadores preservam envios e dispensas válidos (`submitted + waived <= expected`), conferidos na apuração. Cancelar volta à edição sem apagar nada. |
 | aberto → encerrado | `submitted + waived == expected` quando o ciclo exige todas as avaliações; auditoria `cycle.close`. |
 | encerrado → aberto | Sem publicação ativa, novo prazo futuro, auditoria `cycle.reopen`. |
 | encerrado → publicado | A publicação apontada ficou `complete` na mesma requisição, com versão +1, auditoria `cycle.publish`. |

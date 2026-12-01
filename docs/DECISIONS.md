@@ -46,3 +46,13 @@ Exigir 100% das avaliações bloqueava o encerramento quando um aluno faltava ou
 2. **Flexibilização justificada:** na Central de publicação, "Permitir encerrar com pendências" muda `requireAllEvaluations` para falso com auditoria `cycle.relax` e justificativa obrigatória.
 
 As avaliações não realizadas não entram nas médias e continuam nos relatórios de participação e pendências. A mudança é de mão única durante o ciclo.
+
+## 01/12/2026 — Edição de ciclo aberto
+
+Um ciclo em avaliação pode ser pausado para edição (estado `editing`, auditoria `cycle.edit`). Isso flexibiliza a regra da proposta de bloquear critérios e projetos após a abertura (RN08), para corrigir erros sem perder o que os alunos já salvaram. As garantias são:
+
+- as regras recusam avaliações fora de `open`, então nada é enviado durante a edição;
+- havendo avaliações enviadas, critérios e notas máximas não mudam, para que todas as notas continuem comparáveis; nomes, pesos, rubrica, prazos, regras e projetos podem mudar;
+- a reabertura mantém intactas as atribuições que continuam valendo, com avaliações, rascunhos e dispensas, cria as novas e remove as que deixaram de existir.
+
+Consequência: avaliações de atribuições removidas (projeto excluído, aluno fora da turma) ficam guardadas, mas a apuração as ignora e informa a quantidade, em vez de apontar inconsistência. Mudanças de peso valem para todas as avaliações, porque a nota ponderada é calculada na apuração.

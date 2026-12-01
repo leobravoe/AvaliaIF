@@ -95,7 +95,7 @@ service cloud.firestore {
     }
 
     function studentVisibleStatus(status) {
-      return status in ['open', 'closed', 'published', 'archived'];
+      return status in ['open', 'editing', 'closed', 'published', 'archived'];
     }
 
     // ---------- Validações comuns ----------
@@ -234,7 +234,7 @@ service cloud.firestore {
         allow create: if isOwner(classId)
           && request.resource.data.keys().hasOnly(['action', 'cycleId', 'target', 'reason', 'actorUid', 'actorEmail', 'at'])
           && request.resource.data.action in ['cycle.open', 'cycle.extend', 'cycle.close', 'cycle.reopen',
-               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'cycle.relax', 'assignment.waive', 'evaluation.moderate']
+               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'cycle.relax', 'cycle.edit', 'assignment.waive', 'evaluation.moderate']
           && str(request.resource.data.cycleId, 1, 100)
           && str(request.resource.data.target, 0, 300)
           && str(request.resource.data.reason, 0, 1000)
@@ -305,6 +305,12 @@ service cloud.firestore {
 
         // --- Transições do servidor responsável ---
 
+        function keepsCriteria(d, o) {
+          return d.criteriaVersion == o.criteriaVersion
+            && (o.counters.submitted == 0
+                || (d.criteriaIds == o.criteriaIds && d.criteriaMax == o.criteriaMax));
+        }
+
         function staffEdit(d, o) {
           return (
             // Rascunho: configuração livre.
@@ -313,14 +319,27 @@ service cloud.firestore {
             // Início da abertura: a configuração fica congelada daqui em diante.
             || (o.status == 'draft' && d.status == 'opening'
               && onlyChanged(configFields().concat(['status', 'updatedAt'])))
-            // Cancelamento de abertura interrompida.
-            || (o.status == 'opening' && d.status == 'draft' && onlyChanged(['status', 'updatedAt']))
-            // Abertura concluída: fixa o total esperado.
+            // Pausa para edição: bloqueia novas avaliações e preserva o que foi salvo.
+            || (o.status == 'open' && d.status == 'editing'
+              && onlyChanged(['status', 'lastAuditId', 'updatedAt'])
+              && auditedNow(classId, d.lastAuditId, 'cycle.edit', cycleId))
+            // Em edição: configuração livre, mas critérios e escalas ficam fixos se já houver envios.
+            || (o.status == 'editing' && d.status in ['editing', 'opening']
+              && onlyChanged(configFields().concat(['status', 'updatedAt']))
+              && keepsCriteria(d, o))
+            // Cancelamento de abertura interrompida: volta ao rascunho, ou à edição se já foi aberto.
+            || (o.status == 'opening' && d.status == (o.openedAt == null ? 'draft' : 'editing')
+              && onlyChanged(['status', 'updatedAt']))
+            // Abertura concluída: fixa o total esperado. Na reabertura, os contadores preservam
+            // envios e dispensas que continuam válidos (conferidos na apuração, RN33).
             || (o.status == 'opening' && d.status == 'open'
               && onlyChanged(['status', 'counters', 'openedAt', 'lastAuditId', 'updatedAt'])
               && d.counters.keys().hasOnly(['expected', 'submitted', 'waived'])
               && d.counters.expected is int && d.counters.expected > 0
-              && d.counters.submitted == 0 && d.counters.waived == 0
+              && d.counters.submitted is int && d.counters.waived is int
+              && d.counters.submitted >= 0 && d.counters.waived >= 0
+              && d.counters.submitted + d.counters.waived <= d.counters.expected
+              && (o.openedAt != null || (d.counters.submitted == 0 && d.counters.waived == 0))
               && d.openedAt == request.time
               && auditedNow(classId, d.lastAuditId, 'cycle.open', cycleId))
             // Prorrogação do prazo.
@@ -409,7 +428,7 @@ service cloud.firestore {
         allow get: if isOwner(classId)
           || (isActiveMember(classId) && studentVisibleStatus(resource.data.status));
         allow list: if isOwner(classId)
-          || (isActiveMember(classId) && resource.data.status in ['open', 'closed', 'published', 'archived']);
+          || (isActiveMember(classId) && resource.data.status in ['open', 'editing', 'closed', 'published', 'archived']);
 
         allow create: if isOwner(classId) && classActive(classId)
           && request.resource.data.keys().hasOnly(cycleKeys())
@@ -459,12 +478,12 @@ service cloud.firestore {
 
           allow read: if isOwner(classId)
             || (isActiveMember(classId) && studentVisibleStatus(cycleData(classId, cycleId).status));
-          allow create: if isOwner(classId) && cycleData(classId, cycleId).status == 'draft'
+          allow create: if isOwner(classId) && cycleData(classId, cycleId).status in ['draft', 'editing']
             && projectId.matches('[a-z0-9][a-z0-9-]{0,39}')
             && validProject() && request.resource.data.createdAt == request.time;
-          allow update: if isOwner(classId) && cycleData(classId, cycleId).status == 'draft'
+          allow update: if isOwner(classId) && cycleData(classId, cycleId).status in ['draft', 'editing']
             && validProject() && unchanged(['createdAt']);
-          allow delete: if isOwner(classId) && cycleData(classId, cycleId).status == 'draft';
+          allow delete: if isOwner(classId) && cycleData(classId, cycleId).status in ['draft', 'editing'];
         }
 
         // ----- Retrato dos participantes, fixado na abertura (RN34) -----

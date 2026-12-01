@@ -257,3 +257,24 @@ describe('configuração e estado do ciclo', () => {
     expect(derivePhase('open', { expected: 4, submitted: 3, waived: 1 }, 100, 200, 150)).toBe('ready')
   })
 })
+
+describe('reabertura de ciclo editado', () => {
+  it('preserva envios e dispensas válidos e separa o que deixou de existir', async () => {
+    const { planReopen } = await import('@avaliaif/shared')
+    const plan = planOpening(members, projects.slice(0, 4), false)
+    const existing = planOpening(members, projects, false).assignments.map((a, i) => ({ id: a.id, status: (i === 0 ? 'waived' : 'pending') as 'pending' | 'waived' }))
+    const firstP5 = existing.find((a) => a.id.startsWith('p5__'))!.id
+    const evaluations = [
+      { id: existing[1]!.id, status: 'submitted' as const },
+      { id: existing[2]!.id, status: 'draft' as const },
+      { id: firstP5, status: 'submitted' as const },
+    ]
+    const result = planReopen(existing, evaluations, plan)
+    expect(result.counters.expected).toBe(plan.assignments.length)
+    expect(result.counters.waived).toBe(existing[0]!.id.startsWith('p5__') ? 0 : 1)
+    expect(result.counters.submitted).toBe(1)
+    expect(result.ignoredSubmitted).toBe(1)
+    expect(result.remove.every((id) => id.startsWith('p5__') || !plan.assignments.some((a) => a.id === id))).toBe(true)
+    expect(result.keep.length + result.create.length).toBe(plan.assignments.length)
+  })
+})

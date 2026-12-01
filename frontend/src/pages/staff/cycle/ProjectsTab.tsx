@@ -137,7 +137,7 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
 
 const ProjectsTab = ({ context }: { context: CycleContext }) => {
   const { classId, cycleId, cycle, projects, members } = context
-  const editable = cycle.status === 'draft'
+  const editable = cycle.status === 'draft' || cycle.status === 'editing'
   const action = useAction()
   const [editing, setEditing] = useState<{ id: string | null; form: ProjectInput } | null>(null)
   const [memberFilter, setMemberFilter] = useState('')
@@ -159,7 +159,8 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
 
   return (
     <div className="space-y-4">
-      {!editable && <Alert tone="info">Projetos e integrantes ficam fixos após a abertura do ciclo.</Alert>}
+      {!editable && <Alert tone="info">Projetos e integrantes ficam fixos após a abertura do ciclo.{cycle.status === 'open' ? ' Para alterá-los, pause as avaliações na aba Configuração.' : ''}</Alert>}
+      {cycle.status === 'editing' && <Alert tone="pending">Ciclo em edição. Mudanças em projetos e integrantes valem ao reabrir as avaliações; avaliações de um projeto excluído ficam guardadas, mas deixam de contar.</Alert>}
       {editable && unassigned.length > 0 && projects.length > 0 && (
         <Alert tone="pending" title={`${unassigned.length} alunos ativos sem projeto`}>{unassigned.slice(0, 8).map((m) => m.name || m.email).join(', ')}{unassigned.length > 8 ? '…' : ''}</Alert>
       )}

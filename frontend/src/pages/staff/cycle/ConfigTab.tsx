@@ -6,13 +6,15 @@ import {
   type RubricBand,
   MAX_CRITERIA,
   planOpening,
+  planReopen,
   slugify,
   validateCycleConfig,
 } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useActor } from '../../../contexts/AuthContext.tsx'
 import { useAction } from '../../../hooks/useAsync.ts'
-import { cancelOpening, extendDeadline, openCycle, saveTemplate, updateCycleConfig } from '../../../services/operations.ts'
+import { cancelOpening, extendDeadline, listAssignments, listEvaluations, openCycle, saveTemplate, startEditing, updateCycleConfig } from '../../../services/operations.ts'
+import { useAsync } from '../../../hooks/useAsync.ts'
 import { Alert, Button, Card, Checkbox, Field, Input, Modal, Select, Textarea } from '../../../components/ui/index.tsx'
 import { fromLocalInput, toLocalInput } from '../../../utils/format.ts'
 import type { CycleContext } from './types.ts'
@@ -26,7 +28,11 @@ const visibilityHelp: Record<CycleSettings['resultsVisibility'], string> = {
 const ConfigTab = ({ context }: { context: CycleContext }) => {
   const actor = useActor()
   const { cycle, classId, cycleId } = context
-  const editable = cycle.status === 'draft'
+  const editing = cycle.status === 'editing'
+  const editable = cycle.status === 'draft' || editing
+  /** Com avaliações já enviadas, critérios e notas máximas não mudam (as notas continuam comparáveis). */
+  const lockedCriteria = editing && cycle.counters.submitted > 0
+  const [pause, setPause] = useState<{ reason: string } | null>(null)
   const action = useAction()
   const [form, setForm] = useState(() => ({
     title: cycle.title,
@@ -58,6 +64,12 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
     [context.members, context.projects, form.settings.allowSelfEvaluation],
   )
 
+  const reopenPreview = useAsync(async () => {
+    if (!confirmOpen || !cycle.openedAt) return null
+    const [assignments, evaluations] = await Promise.all([listAssignments(db, classId, cycleId), listEvaluations(db, classId, cycleId)])
+    return planReopen(assignments, evaluations.map((item) => ({ id: item.id, status: item.status })), plan)
+  }, [confirmOpen, cycle.openedAt, classId, cycleId, plan])
+
   const save = () => action.run('save', async () => {
     await updateCycleConfig(db, classId, cycleId, configInput)
     await context.reload()
@@ -65,14 +77,23 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
 
   return (
     <div className="space-y-6">
-      {!editable && (
+      {!editable && cycle.status !== 'opening' && (
         <Alert tone="info" title="Configuração bloqueada">
-          Critérios, pesos, escalas e regras foram fixados na abertura para que todos sejam avaliados pelas mesmas regras. Para mudanças substanciais, duplique o ciclo como nova versão.
+          Critérios, pesos, escalas e regras foram fixados na abertura para que todos sejam avaliados pelas mesmas regras.
+          {cycle.status === 'open' ? ' Para corrigir algo, pause as avaliações e edite: o que os alunos já salvaram é preservado.' : ' Para mudanças substanciais, duplique o ciclo como nova versão.'}
+          {cycle.status === 'open' && <div className="mt-2"><Button variant="secondary" onClick={() => setPause({ reason: '' })}>Pausar avaliações e editar…</Button></div>}
+        </Alert>
+      )}
+      {editing && (
+        <Alert tone="pending" title="Ciclo em edição — avaliações pausadas">
+          Os alunos não conseguem avaliar enquanto você edita. {cycle.counters.submitted} avaliações enviadas, os rascunhos e {cycle.counters.waived} dispensas estão preservados.
+          {lockedCriteria && ' Como já há avaliações enviadas, não é possível incluir ou remover critérios nem mudar notas máximas; nomes, descrições, pesos, rubrica, prazos e regras podem ser alterados.'}
+          {' '}Ao terminar, use "Validar e reabrir avaliações" no fim da página.
         </Alert>
       )}
       {cycle.status === 'opening' && (
         <Alert tone="pending" title="Abertura interrompida">
-          A configuração já está congelada. Retome a abertura para concluir a geração das atribuições ou cancele para voltar ao rascunho. Retomar não duplica atribuições.
+          A configuração já está congelada. Retome a abertura para concluir a geração das atribuições ou cancele para voltar {cycle.openedAt ? 'à edição' : 'ao rascunho'}. Retomar não duplica atribuições nem apaga avaliações.
           <div className="mt-2 flex gap-2">
             <Button busy={action.busy === 'open'} onClick={() => void action.run('open', async () => { await openCycle(db, actor, classId, cycleId); await context.reload() })}>Retomar abertura</Button>
             <Button variant="secondary" busy={action.busy === 'cancel'} onClick={() => void action.run('cancel', async () => { await cancelOpening(db, classId, cycleId); await context.reload() })}>Cancelar abertura</Button>
@@ -94,7 +115,7 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
         )}
       </Card>
 
-      <Card title={`Critérios (${form.criteria.length}/${MAX_CRITERIA})`} actions={editable && form.criteria.length < MAX_CRITERIA && (
+      <Card title={`Critérios (${form.criteria.length}/${MAX_CRITERIA})`} actions={editable && !lockedCriteria && form.criteria.length < MAX_CRITERIA && (
         <Button variant="secondary" icon={<Plus className="size-4" aria-hidden />} onClick={() => setForm({ ...form, criteria: [...form.criteria, { id: `criterio-${form.criteria.length + 1}`, name: '', description: '', weight: 10, maxScore: form.settings.scoreScale }] })}>Adicionar critério</Button>
       )}>
         <p className="mb-3 text-sm text-slate-600">Os pesos são relativos (soma atual: {totalWeight}). Notas de critérios com outra nota máxima são normalizadas para a escala do ciclo antes da média ponderada.</p>
@@ -104,13 +125,13 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
               <div className="space-y-2">
                 <Field label={`Critério ${index + 1}`}>{(id) => <Input id={id} value={criterion.name} maxLength={120} onChange={(e) => {
                   const name = e.target.value
-                  setCriterion(index, cycle.status === 'draft' && cycle.criteria.every((item) => item.id !== criterion.id) ? { name, id: slugify(name) } : { name })
+                  setCriterion(index, editable && !lockedCriteria && cycle.criteria.every((item) => item.id !== criterion.id) ? { name, id: slugify(name) } : { name })
                 }} />}</Field>
                 <Field label="Descrição para o aluno">{(id) => <Textarea id={id} rows={2} value={criterion.description} maxLength={1000} onChange={(e) => setCriterion(index, { description: e.target.value })} />}</Field>
               </div>
               <Field label="Peso" hint={totalWeight ? `${((criterion.weight / totalWeight) * 100).toFixed(0)}% do total` : undefined}>{(id, d) => <Input id={id} aria-describedby={d} type="number" min={0} step="any" value={criterion.weight} onChange={(e) => setCriterion(index, { weight: Number(e.target.value) })} />}</Field>
-              <Field label="Nota máxima">{(id) => <Input id={id} type="number" min={1} step="any" value={criterion.maxScore} onChange={(e) => setCriterion(index, { maxScore: Number(e.target.value) })} />}</Field>
-              {editable && (
+              <Field label="Nota máxima">{(id) => <Input id={id} type="number" min={1} step="any" disabled={lockedCriteria} value={criterion.maxScore} onChange={(e) => setCriterion(index, { maxScore: Number(e.target.value) })} />}</Field>
+              {editable && !lockedCriteria && (
                 <div className="flex items-end">
                   <Button variant="ghost" aria-label={`Remover ${criterion.name || 'critério'}`} onClick={() => setForm({ ...form, criteria: form.criteria.filter((_, i) => i !== index) })}><Trash2 className="size-4" aria-hidden /></Button>
                 </div>
@@ -170,13 +191,13 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
       </div>
 
       {editable && (
-        <Card title="Salvar e abrir">
+        <Card title={editing ? 'Salvar e reabrir' : 'Salvar e abrir'}>
           {errors.length > 0 && (
             <div className="mb-3"><Alert tone="pending" title="Pendências da configuração"><ul className="list-disc pl-4">{errors.map((error) => <li key={error}>{error}</li>)}</ul></Alert></div>
           )}
           <div className="flex flex-wrap gap-2">
-            <Button busy={action.busy === 'save'} disabled={!form.title.trim()} onClick={() => void save()}>Salvar rascunho</Button>
-            <Button variant="secondary" disabled={errors.length > 0} onClick={() => setConfirmOpen(true)}>Validar e abrir ciclo…</Button>
+            <Button busy={action.busy === 'save'} disabled={!form.title.trim()} onClick={() => void save()}>{editing ? 'Salvar alterações' : 'Salvar rascunho'}</Button>
+            <Button variant="secondary" disabled={errors.length > 0} onClick={() => setConfirmOpen(true)}>{editing ? 'Validar e reabrir avaliações…' : 'Validar e abrir ciclo…'}</Button>
           </div>
           <div className="mt-4 flex flex-wrap items-end gap-2 border-t border-slate-200 pt-4">
             <Field label="Salvar critérios, rubrica e regras como modelo">{(id) => <Input id={id} value={templateName} placeholder="Nome do modelo" onChange={(e) => setTemplateName(e.target.value)} />}</Field>
@@ -188,7 +209,7 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
         </Card>
       )}
 
-      <Modal title="Abrir ciclo de avaliação" open={confirmOpen} onClose={() => setConfirmOpen(false)} footer={
+      <Modal title={editing ? 'Reabrir avaliações' : 'Abrir ciclo de avaliação'} open={confirmOpen} onClose={() => setConfirmOpen(false)} footer={
         <>
           <Button variant="secondary" onClick={() => setConfirmOpen(false)}>Voltar</Button>
           <Button busy={action.busy === 'open'} disabled={plan.errors.length > 0} onClick={() => void action.run('open', async () => {
@@ -196,11 +217,23 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
             await openCycle(db, actor, classId, cycleId)
             setConfirmOpen(false)
             await context.reload()
-          }, 'Ciclo aberto. As atribuições foram geradas.')}>Abrir ciclo</Button>
+          }, editing ? 'Avaliações reabertas. O que estava salvo foi preservado.' : 'Ciclo aberto. As atribuições foram geradas.')}>{editing ? 'Reabrir avaliações' : 'Abrir ciclo'}</Button>
         </>
       }>
         <div className="space-y-3 text-sm">
-          <p>Ao abrir, critérios, pesos, escalas, projetos e regras ficam bloqueados e o retrato dos participantes é fixado.</p>
+          <p>{editing ? 'Ao reabrir, a configuração volta a ficar bloqueada e os alunos podem avaliar de novo.' : 'Ao abrir, critérios, pesos, escalas, projetos e regras ficam bloqueados e o retrato dos participantes é fixado.'}</p>
+          {editing && reopenPreview.data && (
+            <ul className="list-disc rounded-lg bg-slate-50 py-2 pl-8">
+              <li><strong>{reopenPreview.data.keep.length}</strong> atribuições mantidas, com <strong>{reopenPreview.data.counters.submitted}</strong> avaliações enviadas e <strong>{reopenPreview.data.counters.waived}</strong> dispensas preservadas</li>
+              <li><strong>{reopenPreview.data.create.length}</strong> atribuições novas (projetos ou alunos incluídos)</li>
+              <li><strong>{reopenPreview.data.remove.length}</strong> atribuições removidas (projetos excluídos ou alunos fora da turma)</li>
+            </ul>
+          )}
+          {editing && reopenPreview.data && (reopenPreview.data.ignoredSubmitted > 0 || reopenPreview.data.ignoredDrafts > 0) && (
+            <Alert tone="pending">
+              {reopenPreview.data.ignoredSubmitted} avaliação(ões) enviada(s) e {reopenPreview.data.ignoredDrafts} rascunho(s) pertencem a atribuições removidas. Eles ficam guardados, mas não contam nos resultados.
+            </Alert>
+          )}
           <ul className="list-disc pl-5">
             <li><strong>{plan.participants.length}</strong> participantes</li>
             <li><strong>{context.projects.length}</strong> projetos</li>
@@ -210,6 +243,23 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
           {plan.warnings.length > 0 && <Alert tone="pending" title="Atenção"><ul className="list-disc pl-4">{plan.warnings.slice(0, 15).map((item) => <li key={item}>{item}</li>)}</ul></Alert>}
           {action.error && <Alert tone="danger">{action.error}</Alert>}
         </div>
+      </Modal>
+
+      <Modal title="Pausar avaliações e editar" open={pause !== null} onClose={() => setPause(null)} footer={
+        <Button busy={action.busy === 'pause'} onClick={() => pause && void action.run('pause', async () => {
+          await startEditing(db, actor, classId, cycleId, pause.reason)
+          setPause(null)
+          await context.reload()
+        }, 'Avaliações pausadas. Faça os ajustes e reabra quando terminar.')}>Pausar e editar</Button>
+      }>
+        {pause && (
+          <div className="space-y-3 text-sm">
+            <p>Enquanto o ciclo estiver em edição, os alunos não conseguem enviar nem alterar avaliações; eles verão que as avaliações estão pausadas.</p>
+            <p>Avaliações enviadas, rascunhos e dispensas ficam preservados. Você poderá ajustar textos, prazos, pesos, rubrica, regras e projetos e depois reabrir.</p>
+            <Field label="Motivo (opcional, registrado na auditoria)">{(id) => <Textarea id={id} value={pause.reason} maxLength={1000} onChange={(e) => setPause({ reason: e.target.value })} placeholder="Ex.: corrigir integrantes do Grupo B" />}</Field>
+            {action.error && <Alert tone="danger">{action.error}</Alert>}
+          </div>
+        )}
       </Modal>
 
       <Modal title="Prorrogar prazo" open={extend.open} onClose={() => setExtend({ ...extend, open: false })} footer={

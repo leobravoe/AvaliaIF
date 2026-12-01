@@ -33,6 +33,7 @@ const phaseTone = (phase: CyclePhase): Tone => {
       return 'info'
     case 'awaiting':
     case 'opening':
+    case 'editing':
       return 'pending'
     case 'evaluating':
     case 'scheduled':

@@ -30,6 +30,7 @@ const actionLabels: Record<string, string> = {
   'cycle.revoke': 'Publicação revogada',
   'cycle.archive': 'Ciclo arquivado',
   'cycle.relax': 'Encerramento com pendências permitido',
+  'cycle.edit': 'Avaliações pausadas para edição',
   'assignment.waive': 'Dispensa registrada',
 }
 

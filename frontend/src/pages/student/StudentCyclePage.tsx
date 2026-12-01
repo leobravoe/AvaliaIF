@@ -58,6 +58,7 @@ const StudentCyclePage = () => {
           {remaining > 0 ? `Falta avaliar ${remaining} projeto${remaining > 1 ? 's' : ''} para concluir sua participação.` : 'Você concluiu todas as avaliações obrigatórias.'}
           {' '}Prazo: {formatDateTime(cycle.endAt)}.
         </p>
+        {cycle.status === 'editing' && <div className="mt-3"><Alert tone="pending" title="Avaliações pausadas">O servidor está ajustando este ciclo. O que você já salvou está preservado; as avaliações voltam a ser aceitas quando ele reabrir.</Alert></div>}
         {cycle.status === 'open' && now < cycle.startAt.toMillis() && <div className="mt-3"><Alert tone="info">As avaliações abrem em {formatDateTime(cycle.startAt)}.</Alert></div>}
         {cycle.status === 'open' && now >= cycle.endAt.toMillis() && <div className="mt-3"><Alert tone="pending">O prazo terminou. Converse com o servidor responsável se houver pendências.</Alert></div>}
       </Card>

@@ -13,8 +13,10 @@ const MIN_WAIVER_REASON = 5
 /** Limite de co-servidores por turma; as regras validam até este número sem laços. */
 const MAX_CLASS_EDITORS = 10
 
-const CYCLE_STATUSES = ['draft', 'opening', 'open', 'closed', 'published', 'archived'] as const
-const STUDENT_VISIBLE_CYCLE_STATUSES = ['open', 'closed', 'published', 'archived'] as const
+const CYCLE_STATUSES = ['draft', 'opening', 'open', 'editing', 'closed', 'published', 'archived'] as const
+const STUDENT_VISIBLE_CYCLE_STATUSES = ['open', 'editing', 'closed', 'published', 'archived'] as const
+/** Estados em que configuração e projetos podem ser alterados. */
+const EDITABLE_CYCLE_STATUSES = ['draft', 'editing'] as const
 const RESULTS_VISIBILITY = ['private', 'comparative', 'shared'] as const
 
 const AUDIT_ACTIONS = [
@@ -27,6 +29,7 @@ const AUDIT_ACTIONS = [
   'cycle.revoke',
   'cycle.archive',
   'cycle.relax',
+  'cycle.edit',
   'assignment.waive',
   'evaluation.moderate',
 ] as const
@@ -85,6 +88,7 @@ export {
   MAX_CLASS_EDITORS,
   CYCLE_STATUSES,
   STUDENT_VISIBLE_CYCLE_STATUSES,
+  EDITABLE_CYCLE_STATUSES,
   RESULTS_VISIBILITY,
   AUDIT_ACTIONS,
   DEFAULT_SETTINGS,
