@@ -72,6 +72,8 @@
 | --- | --- |
 | Modo "Aberto à turma": aba "Todos os projetos" com médias de todos os projetos, tabela ordenável por critério, comparação em radar com até dois projetos e detalhes de cada trabalho; opções de classificação e de comentários dos outros; troca de visibilidade auditada sem reabrir o ciclo; seção equivalente na prévia | Testes nos emuladores (painel lido pela turma sem nota acadêmica nem avaliadores, recusado a quem é de fora e a aluno removido, imutável; sem comentários quando desligado; ausente nos outros modos; aluno não muda a visibilidade; mudança não carrega outras configurações; vale na republicação) e unitários. No navegador, desktop e 375 px: abas, destaque do próprio projeto, radar e detalhes, sem rolagem horizontal da página |
 
+Ajuste: com o ciclo publicado, salvar a visibilidade pede confirmação (de → para, número da nova versão, aviso de privacidade) e republica na hora; havendo divergência entre o ciclo e a versão visível, a tela oferece "Aplicar aos alunos agora". Verificado nos emuladores: v1 compartilhada, troca para aberto à turma, confirmação, v2 visível e aba "Todos os projetos" para o aluno.
+
 Próxima pendência: escolher a visibilidade do ciclo real antes de publicar e avisar a turma nas orientações, caso use o modo aberto.
 
 ## Etapa 11 — implantação
