@@ -122,6 +122,8 @@ Ajuste: o vídeo de "Importar projetos" também foi regravado com o mouse animad
 | --- | --- |
 | Dois vídeos com o mouse animado na aba Visão do aluno, recolhidos conforme a etapa: "como o aluno avalia" (35 s: ciclo, Avaliar, nota por critério, feedback e envio) e "como o aluno confere os resultados" (36 s: Meu projeto, gráficos, comentários, Todos os projetos, categoria, tabela e comparação). Gravados no site do aluno, com as mesmas telas da Visão do aluno, porque a visão do servidor é somente leitura. Ciclos novos sem modelo começam com a visibilidade "Aberto à turma" | No navegador, com emuladores e contas fictícias: avaliação enviada por um aluno e resultados publicados conferidos por outro; ciclo novo com a visibilidade "Aberto à turma" já selecionada. Testes de regras ajustados para fixar o modo comparativo onde ele é o assunto do teste |
 
+Ajuste: os vídeos saíram da aba do servidor e foram para a página do ciclo do aluno (que também aparece na Visão do aluno). Abaixo de "Orientações", o cartão "Como avaliar" traz cinco passos ajustados às regras do ciclo (autoavaliação, comentários obrigatórios, edição até o prazo) e o vídeo recolhido; o cartão fica aberto enquanto há avaliações pendentes e recolhido depois. Em "Resultados da avaliação", os passos para conferir os resultados mudam conforme a visibilidade (só "Aberto à turma" cita "Todos os projetos") e vêm com o vídeo. Verificado no navegador, com emuladores e aluno fictício, no computador e no celular (375 px, sem rolagem lateral). A versão publicada do cartão foi conferida só no código.
+
 ## Início do servidor revisado (01/12/2026)
 
 | Entrega | Verificação |

@@ -1,10 +1,11 @@
-import { CheckCircle2, CircleDashed, MinusCircle, PencilLine } from 'lucide-react'
+import { CheckCircle2, ChevronDown, CircleDashed, MinusCircle, PencilLine } from 'lucide-react'
 import { type ClassDoc, type CycleDoc, type ProjectDoc, normalizeEmail, projectCategory } from '@avaliaif/shared'
 import type { Timestamp } from 'firebase/firestore'
 import { PageHeader } from '../layout/Shell.tsx'
 import { Alert, Badge, Card, ProgressBar, buttonClass, type Tone } from '../ui/index.tsx'
 import { formatDateTime } from '../../utils/format.ts'
 import { StudentLink, crumbTo, type StudentNav } from './nav.tsx'
+import { EvaluationGuide, ResultsGuide } from './StudentGuides.tsx'
 
 interface StudentCycleViewProps {
   turma: ClassDoc<Timestamp>
@@ -29,11 +30,20 @@ const StudentCycleView = ({ turma, cycle, projects, assignments, evaluations, em
   const now = Date.now()
   const accepting = cycle.status === 'open' && now >= cycle.startAt.toMillis() && now < cycle.endAt.toMillis()
   const published = cycle.status === 'published' || (cycle.status === 'archived' && Boolean(cycle.activePublicationId))
+  const guideOpen = remaining > 0 && !published && cycle.status !== 'archived'
 
   return (
     <>
       <PageHeader crumbs={[crumbTo(nav, 'Minhas turmas', { screen: 'home' }), { label: turma.name }]} title={turma.name} subtitle={cycle.title} />
-      {cycle.description && <Card className="mb-6"><p className="whitespace-pre-wrap text-sm">{cycle.description}</p></Card>}
+      {cycle.description && <Card className="mb-6" title="Orientações"><p className="whitespace-pre-wrap text-sm">{cycle.description}</p></Card>}
+      {/* Aberto enquanto há o que avaliar; depois fica recolhido para não empurrar a lista. */}
+      <details open={guideOpen} className="group mb-6 rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+        <summary className="flex cursor-pointer list-none items-center justify-between gap-2 rounded-xl p-4 [&::-webkit-details-marker]:hidden text-lg font-semibold sm:px-6">
+          Como avaliar
+          <ChevronDown className="size-5 text-slate-500 transition group-open:rotate-180" aria-hidden />
+        </summary>
+        <div className="px-4 pb-4 sm:px-6 sm:pb-6"><EvaluationGuide cycle={cycle} /></div>
+      </details>
       <Card className="mb-6" title="Seu progresso">
         <div className="flex flex-wrap items-end gap-6">
           <p className="text-3xl font-bold tabular-nums">{done} de {required.length}</p>
@@ -83,6 +93,8 @@ const StudentCycleView = ({ turma, cycle, projects, assignments, evaluations, em
         {published
           ? <StudentLink nav={nav} target={{ screen: 'results' }} className={buttonClass()}>Ver resultados publicados</StudentLink>
           : <p className="text-sm text-slate-600">As notas estarão disponíveis após a conclusão das avaliações e a publicação pelo servidor.</p>}
+        <h3 className="mb-3 mt-6 border-t border-slate-100 pt-4 font-semibold">{published ? 'Como conferir os resultados' : 'Quando os resultados forem publicados'}</h3>
+        <ResultsGuide cycle={cycle} published={published} />
       </Card>
     </>
   )

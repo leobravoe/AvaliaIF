@@ -11,8 +11,6 @@ import { storeViewAs } from '../../../utils/viewAs.ts'
 import { StudentScreen, hasPublication, useStage, type Stage } from './StudentScreen.tsx'
 import { VISIBILITY_LABELS, type Visibility, usePreviewData, usePreviewOptions } from './previewData.ts'
 import type { CycleContext } from './types.ts'
-import evaluateVideo from '../../../assets/aluno-avaliar.mp4'
-import resultsVideo from '../../../assets/aluno-resultados.mp4'
 
 const STAGE_LABELS: Record<Stage, string> = {
   avaliacao: 'Avaliação',
@@ -136,15 +134,6 @@ const StudentViewTab = ({ context, initialEmail, onSelect }: { context: CycleCon
         {stage === 'publicado' && <>A publicação ativa recortada para {chosen.name || chosen.email}: o resultado do projeto dele e, conforme a visibilidade, a média da turma e os demais projetos. Quem avaliou nunca aparece.</>}
         {stage === 'previa' && <>Calculada em memória com o mesmo código da publicação, como o aluno a verá. Nada é gravado nem mostrado aos alunos.{options.source === 'simulated' ? ' As notas e comentários são gerados só para ilustrar.' : ''}</>}
       </Alert>
-
-      <details key={stage === 'avaliacao' ? 'avaliar' : 'resultados'} className="rounded-lg border border-slate-200 bg-slate-50 text-sm">
-        <summary className="cursor-pointer px-3 py-2 font-semibold text-brand-700">
-          {stage === 'avaliacao' ? 'Ver em vídeo: como o aluno avalia um projeto' : 'Ver em vídeo: como o aluno confere os resultados'}
-        </summary>
-        {stage === 'avaliacao'
-          ? <video className="w-full rounded-b-lg" src={evaluateVideo} controls muted playsInline preload="metadata" aria-label="Vídeo: o aluno abre o ciclo, clica em Avaliar, dá a nota de cada critério, escreve o feedback e envia. Ambiente de teste com dados fictícios." />
-          : <video className="w-full rounded-b-lg" src={resultsVideo} controls muted playsInline preload="metadata" aria-label="Vídeo: o aluno abre os resultados publicados, confere a nota, os gráficos e os comentários do seu projeto e compara com os outros projetos da categoria. Ambiente de teste com dados fictícios." />}
-      </details>
 
       <section aria-label={`Tela do aluno ${chosen.name || chosen.email}`}>
         <p className="mb-2 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-sky-800"><Eye className="size-4" aria-hidden /> Tela de {chosen.name || chosen.email} · {STAGE_LABELS[stage]}</p>
