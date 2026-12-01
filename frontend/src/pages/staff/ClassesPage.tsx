@@ -8,6 +8,7 @@ import { createClass, listOwnClasses } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
 import { Alert, Badge, Button, Card, Checkbox, Empty, Modal, Spinner } from '../../components/ui/index.tsx'
 import { ClassForm } from './ClassForm.tsx'
+import createClassVideo from '../../assets/criar-turma.mp4'
 
 const ClassesPage = () => {
   const actor = useActor()
@@ -63,12 +64,17 @@ const ClassesPage = () => {
       </Modal>
       <Card className="mt-8" title="Como funciona">
         <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
-          <li>Crie a turma e cadastre os alunos por e-mail institucional (individual, colagem ou CSV).</li>
-          <li>Crie um ciclo de avaliação com critérios, pesos, prazos e projetos.</li>
-          <li>Abra o ciclo: o sistema gera as avaliações obrigatórias de cada aluno.</li>
-          <li>Acompanhe a participação, registre dispensas justificadas e encerre.</li>
-          <li>Revise os resultados e publique manualmente.</li>
+          <li><strong>Crie a turma</strong> em "Nova turma". Se outro servidor vai ajudar, adicione o e-mail dele na aba <strong>Dados da turma</strong>, em "Servidores com acesso".</li>
+          <li><strong>Cadastre os alunos</strong> na aba Alunos: copie a lista de Participantes do SIGAA e cole em "Importar do SIGAA" (também aceita e-mails ou CSV).</li>
+          <li><strong>Crie um ciclo de avaliação</strong> com critérios, pesos, prazos e a visibilidade dos resultados. Em Projetos, cole os grupos da planilha (Grupo, Nome e Categoria).</li>
+          <li><strong>Confira e abra o ciclo</strong>: a Prévia ilustrativa mostra como os resultados vão ficar; ao abrir, cada aluno recebe as avaliações que deve fazer, e os QR Codes levam a cada projeto.</li>
+          <li><strong>Acompanhe a participação</strong>. Dispense ausentes com justificativa (ou permita encerrar com pendências) e encerre o ciclo.</li>
+          <li><strong>Revise os resultados</strong>, também por categoria, e publique quando quiser. A visibilidade pode mudar depois, com uma nova versão.</li>
         </ol>
+        <details className="mt-3 rounded-lg border border-slate-200 bg-slate-50 text-sm">
+          <summary className="cursor-pointer px-3 py-2 font-semibold text-brand-700">Ver em vídeo: criar a turma e adicionar outro servidor</summary>
+          <video className="w-full rounded-b-lg" src={createClassVideo} controls muted playsInline preload="metadata" aria-label="Vídeo: como criar uma turma, preencher os dados e adicionar outro servidor com acesso. Ambiente de teste com dados fictícios." />
+        </details>
       </Card>
     </>
   )

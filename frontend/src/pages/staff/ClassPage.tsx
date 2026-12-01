@@ -311,10 +311,14 @@ const EditorsCard = ({ classId, ownerEmail, editors, isOwner, onChange }: { clas
   const actor = useActor()
   const action = useAction()
   const [email, setEmail] = useState('')
+  // O aviso de formato só aparece ao sair do campo, para não acusar erro enquanto o e-mail é digitado.
+  const [checked, setChecked] = useState(false)
   const normalized = normalizeEmail(email)
-  const error = email && !isStaffEmail(normalized)
+  const invalid = Boolean(email) && !isStaffEmail(normalized)
+  const duplicate = normalized === normalizeEmail(ownerEmail) || editors.includes(normalized)
+  const error = invalid && checked
     ? 'Use um e-mail institucional de servidor (@ifsc.edu.br).'
-    : normalized === normalizeEmail(ownerEmail) || editors.includes(normalized) ? 'Este servidor já tem acesso.' : undefined
+    : duplicate ? 'Este servidor já tem acesso.' : undefined
   const save = (next: string[], success: string) => action.run('editors', async () => {
     await setClassEditors(db, actor, classId, next)
     setEmail('')
@@ -342,12 +346,12 @@ const EditorsCard = ({ classId, ownerEmail, editors, isOwner, onChange }: { clas
       {isOwner ? (
         <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
           event.preventDefault()
-          if (!error && normalized) void save([...editors, normalized], 'Servidor adicionado. Ele verá a turma em "Minhas turmas" ao entrar.')
+          if (normalized && !invalid && !duplicate) void save([...editors, normalized], 'Servidor adicionado. Ele verá a turma em "Minhas turmas" ao entrar.')
         }}>
           <div className="min-w-56 flex-1">
-            <Field label="Adicionar servidor" error={error}>{(id, d) => <Input id={id} aria-describedby={d} type="email" placeholder="colega@ifsc.edu.br" value={email} onChange={(e) => setEmail(e.target.value)} />}</Field>
+            <Field label="Adicionar servidor" error={error}>{(id, d) => <Input id={id} aria-describedby={d} type="email" placeholder="colega@ifsc.edu.br" value={email} onBlur={() => setChecked(true)} onChange={(e) => { setEmail(e.target.value); setChecked(false) }} />}</Field>
           </div>
-          <Button type="submit" busy={action.busy === 'editors'} disabled={!normalized || Boolean(error) || editors.length >= MAX_CLASS_EDITORS}>Adicionar</Button>
+          <Button type="submit" busy={action.busy === 'editors'} disabled={!normalized || invalid || duplicate || editors.length >= MAX_CLASS_EDITORS}>Adicionar</Button>
         </form>
       ) : (
         <p className="text-xs text-slate-500">Você acessa esta turma como co-servidor.</p>

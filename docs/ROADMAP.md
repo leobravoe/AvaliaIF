@@ -110,6 +110,12 @@ Próxima pendência: no ciclo real, pausar para edição (se estiver aberto), re
 
 Ajuste: o vídeo de "Importar projetos" também foi regravado com o mouse animado (clique em "Grupo", seleção arrastada até a última categoria, cópia, colagem, prévia e importação), com os nomes da planilha borrados e alunos fictícios no AvaliaIF.
 
+## Início do servidor revisado (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| "Como funciona" reescrito com o fluxo atual (turma e co-servidores, alunos pelo SIGAA, ciclo e projetos pela planilha com categoria, prévia e QR Codes, pendências, resultados por categoria e republicação); vídeo de 27 s com o mouse animado criando a turma, preenchendo os dados e adicionando um colega em Dados da turma; aviso de e-mail inválido do colega só ao sair do campo | No navegador, com emuladores e dados fictícios: criação da turma, endereço `/dados`, inclusão do colega e mensagem de confirmação; digitação parcial sem aviso de erro; typecheck e build |
+
 ## Endereços limpos e abas na URL (01/12/2026)
 
 | Entrega | Verificação |
