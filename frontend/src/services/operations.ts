@@ -132,8 +132,19 @@ const createClass = async (db: Firestore, actor: Actor, input: ClassInput): Prom
   return ref.id
 }
 
+const CLASS_EDITABLE_FIELDS = ['name', 'campus', 'course', 'subject', 'year', 'semester', 'description', 'status'] as const
+
+/**
+ * Atualiza somente os campos editáveis. O formulário recebe o documento completo (com id,
+ * dono e datas); enviar esses campos faria as regras recusarem a gravação.
+ */
 const updateClass = async (db: Firestore, classId: string, input: Partial<ClassInput> & { status?: 'active' | 'archived' }) => {
-  await updateDoc(classRef(db, classId), { ...input, updatedAt: serverTimestamp() })
+  const changes: Record<string, unknown> = {}
+  for (const key of CLASS_EDITABLE_FIELDS) {
+    const value = (input as Record<string, unknown>)[key]
+    if (value !== undefined) changes[key] = typeof value === 'string' && key !== 'status' ? value.trim() : value
+  }
+  await updateDoc(classRef(db, classId), { ...changes, updatedAt: serverTimestamp() })
 }
 
 const listOwnClasses = async (db: Firestore, actor: Actor) => {
@@ -308,6 +319,53 @@ const deleteProject = async (db: Firestore, classId: string, cycleId: string, pr
   const batch = writeBatch(db)
   batch.delete(doc(db, 'classes', classId, 'cycles', cycleId, 'projects', projectId))
   await batch.commit()
+}
+
+interface ProjectImportItem {
+  title: string
+  teamName: string
+  order: number
+  description: string
+  repositoryUrl: string
+  applicationUrl: string
+  videoUrl: string
+  members: Array<{ email: string; name: string }>
+}
+
+/**
+ * Grava vários projetos de uma vez, num único lote. Um projeto com o mesmo título de um já
+ * cadastrado é atualizado (mantém id e data de criação); reimportar não duplica projetos.
+ */
+const importProjects = async (db: Firestore, classId: string, cycleId: string, items: Array<ProjectImportItem & { id: string }>) => {
+  const existing = await listProjects(db, classId, cycleId)
+  const byTitle = new Map(existing.map((project) => [project.title.trim().toLowerCase(), project]))
+  const summary = { created: 0, updated: 0 }
+  for (const part of chunk(items)) {
+    const batch = writeBatch(db)
+    for (const item of part) {
+      const current = byTitle.get(item.title.trim().toLowerCase())
+      const id = current?.id ?? item.id
+      batch.set(doc(db, 'classes', classId, 'cycles', cycleId, 'projects', id), {
+        title: item.title.trim(),
+        description: item.description || current?.description || '',
+        teamName: item.teamName,
+        memberEmails: item.members.map((member) => normalizeEmail(member.email)),
+        memberNames: item.members.map((member) => member.name || member.email),
+        imageUrl: current?.imageUrl ?? '',
+        repositoryUrl: item.repositoryUrl || current?.repositoryUrl || '',
+        applicationUrl: item.applicationUrl || current?.applicationUrl || '',
+        videoUrl: item.videoUrl || current?.videoUrl || '',
+        instructions: current?.instructions ?? '',
+        order: item.order,
+        createdAt: current?.createdAt ?? serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+      if (current) summary.updated += 1
+      else summary.created += 1
+    }
+    await batch.commit()
+  }
+  return summary
 }
 
 /** Duplica a configuração e os projetos de um ciclo como novo rascunho, na mesma turma ou em outra. */
@@ -877,6 +935,7 @@ export {
   listProjects,
   saveProject,
   deleteProject,
+  importProjects,
   duplicateCycle,
   openCycle,
   cancelOpening,
@@ -908,4 +967,4 @@ export {
   saveTemplate,
   deleteTemplate,
 }
-export type { Actor, WithId, ClassInput, CycleConfigInput, ProjectInput, EvaluationInput, ImportSummary }
+export type { Actor, WithId, ProjectImportItem, ClassInput, CycleConfigInput, ProjectInput, EvaluationInput, ImportSummary }

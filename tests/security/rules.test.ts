@@ -39,6 +39,10 @@ import {
   waiveAssignment,
   moderateEvaluation,
   ensureProfile,
+  importProjects,
+  listProjects,
+  getClass,
+  updateClass,
 } from '../../frontend/src/services/operations.ts'
 import { type Person, fullScores, hour, person, seedClass, setupEnvironment, studentEmail, teams } from './helpers.ts'
 
@@ -161,6 +165,18 @@ describe('isolamento de turmas', () => {
 })
 
 describe('turmas e matrículas', () => {
+  it('edita e arquiva a turma a partir do documento completo, como a tela faz', async () => {
+    const { classId } = await seedClass(staff, { open: false })
+    const loaded = await getClass(staff.db, classId)
+    await assertSucceeds(updateClass(staff.db, classId, { ...loaded, name: '  Técnico Integrado 2026-2 ', course: 'Técnico Integrado ao Ensino Médio em Informática' }))
+    const saved = await getClass(staff.db, classId)
+    expect(saved.name).toBe('Técnico Integrado 2026-2')
+    expect(saved.ownerUid).toBe(staff.uid)
+    await assertSucceeds(updateClass(staff.db, classId, { ...saved, status: 'archived' }))
+    expect((await getClass(staff.db, classId)).status).toBe('archived')
+    await assertFails(updateClass(otherStaff.db, classId, { ...saved, name: 'Invadida' }))
+  })
+
   it('reimportar a lista preserva vínculos e evita duplicatas', async () => {
     const { classId } = await seedClass(staff, { open: false })
     const before = await getDoc(doc(staff.db, 'classes', classId, 'members', studentEmail(1)))
@@ -548,5 +564,31 @@ describe('custos de leitura', () => {
     console.info(`Leituras: painel do aluno ≈ ${studentReads}; matriz de participação ≈ ${staffMatrixReads}`)
     expect(studentReads).toBeLessThan(20)
     expect(staffMatrixReads).toBeLessThan(200)
+  })
+})
+
+describe('importação de projetos', () => {
+  it('importa em lote no rascunho, reimporta sem duplicar e é recusada após a abertura', async () => {
+    const { classId, cycleId } = await seedClass(staff, { open: false })
+    const item = (title: string, n: number) => ({
+      id: title.toLowerCase().replace(/ /g, '-'), title, teamName: 'Grupo X', order: 9, description: '',
+      repositoryUrl: '', applicationUrl: '', videoUrl: '',
+      members: [{ email: studentEmail(n), name: `Aluno ${n}` }],
+    })
+    await importProjects(staff.db, classId, cycleId, [item('Projeto 1', 1), item('Novo projeto', 2)])
+    const after = await listProjects(staff.db, classId, cycleId)
+    expect(after).toHaveLength(6)
+    expect(after.find((p) => p.id === 'p1')!.memberEmails).toEqual([studentEmail(1)])
+    await importProjects(staff.db, classId, cycleId, [item('Novo projeto', 3)])
+    expect(await listProjects(staff.db, classId, cycleId)).toHaveLength(6)
+    await assertFails(importProjects(student(1).db, classId, cycleId, [item('Intruso', 1)]))
+    await assertFails(importProjects(otherStaff.db, classId, cycleId, [item('Intruso', 1)]))
+  })
+
+  it('não altera projetos depois de aberto o ciclo', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    await assertFails(importProjects(staff.db, classId, cycleId, [{
+      id: 'extra', title: 'Extra', teamName: '', order: 1, description: '', repositoryUrl: '', applicationUrl: '', videoUrl: '', members: [],
+    }]))
   })
 })
