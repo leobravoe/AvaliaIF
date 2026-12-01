@@ -14,28 +14,11 @@ import EvaluationsTab from './cycle/EvaluationsTab.tsx'
 import ResultsTab from './cycle/ResultsTab.tsx'
 import PublicationTab from './cycle/PublicationTab.tsx'
 import ReportsTab from './cycle/ReportsTab.tsx'
-import PreviewTab from './cycle/PreviewTab.tsx'
 import StudentViewTab from './cycle/StudentViewTab.tsx'
 import type { CycleContext } from './cycle/types.ts'
 import { CYCLE_TABS, cyclePath, useRouteTab } from '../../utils/routes.ts'
+import { readViewAs, storeViewAs } from '../../utils/viewAs.ts'
 
-/** Aluno escolhido na "Visão do aluno", guardado só neste navegador (o e-mail não vai para a URL). */
-const viewAsKey = (cycleId: string) => `avaliaif:visao-do-aluno:${cycleId}`
-const readViewAs = (cycleId: string) => {
-  try {
-    return sessionStorage.getItem(viewAsKey(cycleId)) ?? undefined
-  } catch {
-    return undefined
-  }
-}
-const storeViewAs = (cycleId: string, email: string | undefined) => {
-  try {
-    if (email) sessionStorage.setItem(viewAsKey(cycleId), email)
-    else sessionStorage.removeItem(viewAsKey(cycleId))
-  } catch {
-    // Sem armazenamento (ex.: janela privada): a escolha vale só até recarregar.
-  }
-}
 
 const CyclePage = () => {
   const { classId = '', cycleId = '' } = useParams()
@@ -69,8 +52,9 @@ const CyclePage = () => {
       { id: 'reports', label: 'Relatórios' },
     ] : []),
     { id: 'student-view', label: 'Visão do aluno' },
-    { id: 'preview', label: 'Prévia ilustrativa' },
   ]
+  // A antiga aba "Prévia ilustrativa" virou a etapa "Prévia dos resultados" da Visão do aluno.
+  if (tab === 'preview') return <Navigate to={{ pathname: pathOf('student-view'), search: '?etapa=previa' }} replace />
   // Aba inexistente ou ainda indisponível (ex.: Resultados no rascunho) volta para Configuração.
   if (invalid || !tabs.some((item) => item.id === tab)) return <Navigate to={pathOf('config')} replace />
 
@@ -98,8 +82,7 @@ const CyclePage = () => {
         {opened && tab === 'results' && <ResultsTab context={context} />}
         {opened && tab === 'publication' && <PublicationTab context={context} />}
         {opened && tab === 'reports' && <ReportsTab context={context} />}
-        {tab === 'student-view' && <StudentViewTab key={viewAsEmail} context={context} initialEmail={viewAsEmail} onSelect={(email) => storeViewAs(cycleId, email)} />}
-        {tab === 'preview' && <PreviewTab context={context} />}
+        {tab === 'student-view' && <StudentViewTab context={context} initialEmail={viewAsEmail} onSelect={(email) => { setViewAsEmail(email); storeViewAs(cycleId, email) }} />}
       </div>
     </>
   )

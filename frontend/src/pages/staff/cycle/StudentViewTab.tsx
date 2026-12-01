@@ -1,142 +1,177 @@
-import { useMemo, useState } from 'react'
-import { CheckCircle2, CircleDashed, Eye, MinusCircle, PencilLine } from 'lucide-react'
-import { formatScore, planOpening, weightedScore, withDefaultDescriptions, projectCategory } from '@avaliaif/shared'
-import { ScoreInput } from '../../../components/score/ScoreInput.tsx'
+import { useLocation } from 'react-router-dom'
+import { Dices, Eye, Monitor, Smartphone } from 'lucide-react'
+import { formatScore, planOpening } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useAsync } from '../../../hooks/useAsync.ts'
-import { listAssignments, listEvaluations, listParticipants } from '../../../services/operations.ts'
-import { Alert, Badge, Button, Card, Field, Modal, ProgressBar, Select, Spinner, type Tone } from '../../../components/ui/index.tsx'
-import { formatDateTime } from '../../../utils/format.ts'
+import { listParticipants } from '../../../services/operations.ts'
+import { ScoreBars } from '../../../components/charts/index.tsx'
+import { Alert, Button, Card, Field, Select, Spinner, Stat, cx } from '../../../components/ui/index.tsx'
+import { useQueryParam } from '../../../utils/routes.ts'
+import { storeViewAs } from '../../../utils/viewAs.ts'
+import { StudentScreen, hasPublication, useStage, type Stage } from './StudentScreen.tsx'
+import { VISIBILITY_LABELS, type Visibility, usePreviewData, usePreviewOptions } from './previewData.ts'
 import type { CycleContext } from './types.ts'
 
-/** O formulário desta aba é só para leitura. */
-const ignoreChange = () => undefined
-
-interface Row {
-  assignmentId: string
-  projectId: string
-  status: 'pending' | 'waived'
+const STAGE_LABELS: Record<Stage, string> = {
+  avaliacao: 'Avaliação',
+  publicado: 'Resultados publicados',
+  previa: 'Prévia dos resultados',
 }
 
+/** Botões lado a lado com um só selecionado. */
+const Segmented = <T extends string>({ label, value, options, onChange }: { label: string; value: T; options: Array<{ value: T; label: string; icon?: React.ReactNode; disabled?: boolean; title?: string }>; onChange: (value: T) => void }) => (
+  <div role="group" aria-label={label} className="inline-flex flex-wrap rounded-lg border border-slate-300 bg-white p-0.5">
+    {options.map((option) => (
+      <button
+        key={option.value}
+        type="button"
+        aria-pressed={value === option.value}
+        disabled={option.disabled}
+        title={option.title}
+        onClick={() => onChange(option.value)}
+        className={cx(
+          'inline-flex min-h-9 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40',
+          value === option.value ? 'bg-brand-700 text-white' : 'text-slate-700 hover:bg-slate-100',
+        )}
+      >
+        {option.icon}{option.label}
+      </button>
+    ))}
+  </div>
+)
+
 /**
- * Mostra o painel e o formulário como um aluno os vê, somente para leitura. Antes da abertura,
- * as atribuições vêm do mesmo cálculo usado ao abrir o ciclo; depois, das atribuições gravadas.
+ * "Visão do aluno": a tela do aluno escolhido, com os mesmos componentes do site do aluno, em três
+ * etapas (avaliação, resultados publicados e prévia dos resultados) e no computador ou no celular.
  */
 const StudentViewTab = ({ context, initialEmail, onSelect }: { context: CycleContext; initialEmail?: string; onSelect?: (email: string) => void }) => {
   const { classId, cycleId, cycle, projects, members } = context
+  const location = useLocation()
   const opened = !['draft', 'opening'].includes(cycle.status)
-  const data = useAsync(async () => {
+  const [stage, setStage] = useStage(cycle)
+  const [rawDevice, setDevice] = useQueryParam('tela')
+  const device = rawDevice === 'celular' ? 'phone' : 'desktop'
+  const previewOptions = usePreviewOptions(cycle)
+  const { options } = previewOptions
+  const summary = usePreviewData(context, options, stage === 'previa')
+
+  const people = useAsync(async () => {
     if (!opened) {
-      const plan = planOpening(members.filter((member) => member.status === 'active'), projects, cycle.settings.allowSelfEvaluation)
-      return {
-        people: plan.participants.map((person) => ({ email: person.email, name: person.name })),
-        rows: plan.assignments.map((item) => ({ assignmentId: item.id, projectId: item.projectId, email: item.participantEmail, status: 'pending' as const })),
-        evaluations: [],
-      }
+      return planOpening(members.filter((member) => member.status === 'active'), projects, cycle.settings.allowSelfEvaluation).participants
+        .map((person) => ({ email: person.email, name: person.name }))
     }
-    const [participants, assignments, evaluations] = await Promise.all([
-      listParticipants(db, classId, cycleId),
-      listAssignments(db, classId, cycleId),
-      listEvaluations(db, classId, cycleId),
-    ])
-    return {
-      people: participants.map((person) => ({ email: person.email, name: person.name })),
-      rows: assignments.map((item) => ({ assignmentId: item.id, projectId: item.projectId, email: item.participantEmail, status: item.status })),
-      evaluations,
-    }
+    return (await listParticipants(db, classId, cycleId)).map((person) => ({ email: person.email, name: person.name }))
   }, [opened, classId, cycleId, members, projects, cycle.settings.allowSelfEvaluation])
-  const [email, setEmail] = useState(initialEmail ?? '')
-  const [openProject, setOpenProject] = useState<string | null>(null)
+  const chosen = people.data?.find((item) => item.email === initialEmail) ?? people.data?.[0]
+  // A tela do celular (iframe) lê o aluno escolhido do armazenamento da sessão.
+  if (chosen) storeViewAs(cycleId, chosen.email)
 
-  const person = data.data?.people.find((item) => item.email === email) ?? data.data?.people[0]
-  const rows: Row[] = useMemo(() => (data.data && person ? data.data.rows.filter((row) => row.email === person.email) : []), [data.data, person])
-  const evaluationOf = new Map((data.data?.evaluations ?? []).map((item) => [item.id, item]))
-  if (data.loading && !data.data) return <Spinner />
-  if (data.error) return <Alert tone="danger">{data.error}</Alert>
-  if (!data.data || data.data.people.length === 0 || !person) return <Alert tone="info">Cadastre alunos ativos e projetos para ver a tela do aluno.</Alert>
+  if (people.loading && !people.data) return <Spinner />
+  if (people.error) return <Alert tone="danger">{people.error}</Alert>
+  if (!chosen) return <Alert tone="info">Cadastre alunos ativos e projetos para ver a tela do aluno.</Alert>
 
-  const required = rows.filter((row) => row.status === 'pending')
-  const done = required.filter((row) => evaluationOf.get(row.assignmentId)?.status === 'submitted').length
-  const project = projects.find((item) => item.id === openProject)
-  const openRow = rows.find((row) => row.projectId === openProject)
-  const evaluation = openRow ? evaluationOf.get(openRow.assignmentId) : undefined
+  const ownProject = projects.find((project) => project.memberEmails.includes(chosen.email))
+  const phoneSrc = `${import.meta.env.BASE_URL}servidor/turmas/${classId}/ciclos/${cycleId}/tela-do-aluno${location.search}`
+  const review = summary.preview?.review
+  const ranked = review ? [...review.projects].sort((a, b) => (b.statistics?.average ?? -1) - (a.statistics?.average ?? -1)) : []
 
   return (
     <div className="space-y-6">
-      <Alert tone="info" title="Somente leitura">
-        Esta é a tela que o aluno escolhido vê{opened ? '' : ' quando o ciclo for aberto'}. Você não consegue avaliar por ele: as regras impedem que o servidor grave avaliações. Para testar o envio, use o ensaio no emulador (README, "Ensaio com a turma real").
-      </Alert>
-      <Field label="Ver como">{(id) => (
-        <Select id={id} value={person.email} onChange={(e) => { setEmail(e.target.value); onSelect?.(e.target.value) }}>
-          {data.data!.people.map((item) => <option key={item.email} value={item.email}>{item.name || item.email} — {item.email}</option>)}
-        </Select>
-      )}</Field>
-
-      <div className="rounded-2xl border-2 border-dashed border-sky-300 p-4">
-        <p className="mb-4 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-sky-800"><Eye className="size-4" aria-hidden /> Visão de {person.name || person.email}</p>
-        <Card className="mb-4" title="Seu progresso">
-          <div className="flex flex-wrap items-end gap-6">
-            <p className="text-3xl font-bold tabular-nums">{done} de {required.length}</p>
-            <p className="text-3xl font-bold tabular-nums text-brand-700">{required.length ? Math.round((done / required.length) * 100) : 100}%</p>
+      <Card>
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto]">
+          <Field label="Ver como" hint={ownProject ? `Integra "${ownProject.title}".` : 'Não integra nenhum projeto deste ciclo.'}>{(id, d) => (
+            <Select id={id} aria-describedby={d} value={chosen.email} onChange={(e) => onSelect?.(e.target.value)}>
+              {people.data!.map((item) => <option key={item.email} value={item.email}>{item.name || item.email} — {item.email}</option>)}
+            </Select>
+          )}</Field>
+          <div className="space-y-1">
+            <p className="text-sm font-medium text-slate-700">Tela</p>
+            <Segmented label="Tela" value={device} onChange={(value) => setDevice(value === 'phone' ? 'celular' : null)} options={[
+              { value: 'desktop', label: 'Computador', icon: <Monitor className="size-4" aria-hidden /> },
+              { value: 'phone', label: 'Celular', icon: <Smartphone className="size-4" aria-hidden /> },
+            ]} />
           </div>
-          <div className="mt-3"><ProgressBar value={required.length ? (done / required.length) * 100 : 100} label="Progresso do aluno" /></div>
-          <p className="mt-2 text-sm text-slate-600">Prazo: {formatDateTime(cycle.endAt)}.</p>
-        </Card>
-        <ul className="space-y-3">
-          {projects.map((item) => {
-            const row = rows.find((candidate) => candidate.projectId === item.id)
-            const own = item.memberEmails.includes(person.email)
-            const current = row ? evaluationOf.get(row.assignmentId) : undefined
-            let status: { label: string; tone: Tone; icon: typeof MinusCircle } = { label: 'Não atribuído', tone: 'neutral', icon: MinusCircle }
-            if (own && !row) status = { label: 'Seu projeto — avaliação dispensada', tone: 'neutral', icon: MinusCircle }
-            else if (row?.status === 'waived') status = { label: 'Avaliação dispensada', tone: 'neutral', icon: MinusCircle }
-            else if (current?.status === 'submitted') status = { label: 'Avaliação concluída', tone: 'success', icon: CheckCircle2 }
-            else if (current) status = { label: 'Rascunho — ainda não conta', tone: 'pending', icon: PencilLine }
-            else if (row) status = { label: 'Avaliação pendente', tone: 'pending', icon: CircleDashed }
-            const Icon = status.icon
-            return (
-              <li key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-                <div className="min-w-0">
-                  <p className="font-semibold">{item.title}</p>
-                  <p className="text-sm text-slate-600">{item.teamName}{' · '}{projectCategory(item)}</p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Badge tone={status.tone}><Icon className="size-3.5" aria-hidden />{status.label}</Badge>
-                  {row?.status === 'pending' && <Button variant="secondary" className="min-h-9" onClick={() => setOpenProject(item.id)}>Ver formulário<span className="sr-only"> de {item.title}</span></Button>}
-                </div>
-              </li>
-            )
-          })}
-        </ul>
-      </div>
-
-      <Modal title={project ? `Formulário — ${project.title}` : ''} open={project !== undefined} onClose={() => setOpenProject(null)}>
-        {project && (
-          <div className="space-y-4 text-sm">
-            <p className="rounded-lg bg-sky-50 p-2 text-xs text-sky-900">Visualização do servidor: campos desativados{evaluation ? `; respostas atuais do aluno (${evaluation.status === 'submitted' ? 'enviada' : 'rascunho'})` : ''}.</p>
-            {project.description && <p className="whitespace-pre-wrap">{project.description}</p>}
-            {withDefaultDescriptions(cycle.criteria).map((criterion) => (
-              <ScoreInput
-                key={criterion.id}
-                criterion={criterion}
-                raw={evaluation?.scores[criterion.id] !== undefined ? String(evaluation.scores[criterion.id]) : ''}
-                value={evaluation?.scores[criterion.id]}
-                scale={cycle.settings.scoreScale}
-                rubric={cycle.rubric}
-                disabled
-                onChange={ignoreChange}
-              />
-            ))}
-            {evaluation && <p>Nota ponderada: <strong>{formatScore(weightedScore(evaluation.scores, cycle.criteria, cycle.settings.scoreScale))}</strong></p>}
-            {cycle.settings.allowComments && (
-              <>
-                <div><p className="font-medium">Pontos positivos{cycle.settings.requirePositiveFeedback ? ' *' : ''}</p><textarea disabled rows={2} className="w-full rounded-lg border border-slate-300 bg-slate-100 p-2" value={evaluation?.feedback.strengths ?? ''} /></div>
-                <div><p className="font-medium">Sugestões de melhoria{cycle.settings.requireImprovementFeedback ? ' *' : ''}</p><textarea disabled rows={2} className="w-full rounded-lg border border-slate-300 bg-slate-100 p-2" value={evaluation?.feedback.improvements ?? ''} /></div>
-              </>
+        </div>
+        <div className="mt-4 space-y-1">
+          <p className="text-sm font-medium text-slate-700">Etapa</p>
+          <Segmented label="Etapa" value={stage} onChange={setStage} options={[
+            { value: 'avaliacao', label: STAGE_LABELS.avaliacao },
+            { value: 'publicado', label: STAGE_LABELS.publicado, disabled: !hasPublication(cycle), title: hasPublication(cycle) ? undefined : 'Ainda não há resultados publicados.' },
+            { value: 'previa', label: STAGE_LABELS.previa },
+          ]} />
+        </div>
+        {stage === 'previa' && (
+          <div className="mt-4 grid gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Field label="Dados">{(id) => (
+              <Select id={id} value={options.source} onChange={(e) => previewOptions.setSource(e.target.value as 'simulated' | 'real')}>
+                <option value="simulated">Simulados</option>
+                <option value="real" disabled={!previewOptions.opened}>Reais recebidos{previewOptions.opened ? '' : ' (após abrir o ciclo)'}</option>
+              </Select>
+            )}</Field>
+            {options.source === 'simulated' && (
+              <Field label="Participação simulada">{(id) => (
+                <Select id={id} value={options.completion} onChange={(e) => previewOptions.setCompletion(e.target.value as '100' | '85' | '50')}>
+                  <option value="100">100% das avaliações</option>
+                  <option value="85">85% das avaliações</option>
+                  <option value="50">50% das avaliações</option>
+                </Select>
+              )}</Field>
+            )}
+            <Field label="Testar visibilidade" hint={options.visibility === cycle.settings.resultsVisibility ? 'Configuração atual do ciclo.' : 'Apenas nesta prévia.'}>{(id, d) => (
+              <Select id={id} aria-describedby={d} value={options.visibility} onChange={(e) => previewOptions.setVisibility(e.target.value as Visibility)}>
+                {Object.entries(VISIBILITY_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </Select>
+            )}</Field>
+            {options.source === 'simulated' && (
+              <div className="flex items-end"><Button variant="secondary" icon={<Dices className="size-4" aria-hidden />} onClick={previewOptions.nextSeed}>Gerar outra simulação</Button></div>
             )}
           </div>
         )}
-      </Modal>
+      </Card>
+
+      <Alert tone={stage === 'previa' ? 'pending' : 'info'} title={stage === 'avaliacao' ? 'Somente leitura' : stage === 'publicado' ? 'Exatamente o que o aluno vê agora' : options.source === 'simulated' ? 'Simulação — dados fictícios' : 'Prévia com as avaliações recebidas até agora'}>
+        {stage === 'avaliacao' && <>A tela de {chosen.name || chosen.email}{opened ? '' : ' quando o ciclo for aberto'}. Navegue como o aluno: início, ciclo e cada avaliação. Nada pode ser alterado: as regras impedem que o servidor grave avaliações.</>}
+        {stage === 'publicado' && <>A publicação ativa recortada para {chosen.name || chosen.email}: o resultado do projeto dele e, conforme a visibilidade, a média da turma e os demais projetos. Quem avaliou nunca aparece.</>}
+        {stage === 'previa' && <>Calculada em memória com o mesmo código da publicação, como o aluno a verá. Nada é gravado nem mostrado aos alunos.{options.source === 'simulated' ? ' As notas e comentários são gerados só para ilustrar.' : ''}</>}
+      </Alert>
+
+      <section aria-label={`Tela do aluno ${chosen.name || chosen.email}`}>
+        <p className="mb-2 flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-sky-800"><Eye className="size-4" aria-hidden /> Tela de {chosen.name || chosen.email} · {STAGE_LABELS[stage]}</p>
+        {device === 'desktop' ? (
+          <div className="overflow-hidden rounded-2xl border-4 border-slate-300 shadow-sm">
+            <StudentScreen key={chosen.email} context={context} email={chosen.email} />
+          </div>
+        ) : (
+          <div className="flex justify-center">
+            {/* Iframe com a largura de um celular: o layout responsivo é o mesmo do aparelho do aluno. */}
+            <iframe
+              key={`${chosen.email}${location.search}`}
+              title={`Tela do aluno no celular — ${chosen.name || chosen.email}`}
+              src={phoneSrc}
+              className="h-[780px] w-[412px] max-w-full rounded-[2rem] border-[10px] border-slate-800 bg-white shadow-lg"
+            />
+          </div>
+        )}
+      </section>
+
+      {stage === 'previa' && review && (
+        <details className="rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
+          <summary className="cursor-pointer px-4 py-3 font-semibold text-brand-700">Resumo para o servidor (todas as equipes)</summary>
+          <div className="space-y-4 border-t border-slate-100 p-4">
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <Stat label="Nota média geral" value={formatScore(review.classStatistics?.average)} hint="Média entre projetos" />
+              <Stat label="Maior média" value={formatScore(ranked[0]?.statistics?.average)} hint={ranked[0]?.statistics ? ranked[0].title : undefined} />
+              <Stat label="Projetos avaliados" value={review.projects.filter((project) => project.statistics).length} hint={`de ${review.projects.length}`} />
+              <Stat label="Avaliações da turma" value={`${summary.preview!.counters.submitted}/${summary.preview!.counters.expected}`} hint={review.publicEvaluations ? `+ ${review.publicEvaluations} votos do público geral` : undefined} />
+            </div>
+            <div className="grid gap-6 lg:grid-cols-2">
+              <ScoreBars title="Desempenho dos projetos" description={`Média ponderada de cada projeto, escala 0 a ${cycle.settings.scoreScale}.`} max={cycle.settings.scoreScale} data={ranked.map((project) => ({ label: project.title, value: project.statistics?.average ?? null }))} />
+              <ScoreBars title="Desempenho médio por critério" description="Média da turma em cada critério." max={cycle.settings.scoreScale} data={cycle.criteria.map((criterion) => ({ label: criterion.name, value: review.classCriterionAverages[criterion.id] ?? null }))} />
+            </div>
+            {options.source === 'real' && review.issues.length > 0 && <Alert tone="info" title="Situação da apuração"><ul className="list-disc pl-4">{review.issues.map((issue) => <li key={issue.code + issue.message}>{issue.message}</li>)}</ul></Alert>}
+          </div>
+        </details>
+      )}
     </div>
   )
 }

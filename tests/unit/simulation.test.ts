@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_CRITERIA, DEFAULT_SETTINGS, buildPreview, planOpening, simulateEvaluations } from '@avaliaif/shared'
+import { DEFAULT_CRITERIA, DEFAULT_SETTINGS, buildPreview, planOpening, resultsForStudent, simulateEvaluations } from '@avaliaif/shared'
 import type { Criterion } from '@avaliaif/shared'
 
 const team = (n: number, size: number) => Array.from({ length: size }, (_, i) => `t${n}a${i}@aluno.ifsc.edu.br`)
@@ -146,3 +146,34 @@ describe('painel da turma (aberto à turma)', () => {
     expect(without.results.some((result) => result.strengths.length > 0)).toBe(true)
   })
 })
+
+describe('o que cada aluno vê da publicação', () => {
+  const build = (resultsVisibility: 'private' | 'comparative' | 'open') => buildPreview({
+    criteria: DEFAULT_CRITERIA,
+    criteriaVersion: 1,
+    projects,
+    assignments: plan.assignments.map((item) => ({ id: item.id, projectId: item.projectId, status: 'pending' as const })),
+    settings: { ...DEFAULT_SETTINGS, minEvaluationsForDisclosure: 3, resultsVisibility, showRanking: true },
+    evaluations: simulateEvaluations({ seed: 9, criteria: DEFAULT_CRITERIA, criteriaVersion: 1, assignments: plan.assignments }),
+    staffGrades: {},
+  })
+
+  it('autor vê só o próprio projeto, sem diferenciar maiúsculas; quem não integra projeto não vê nenhum', () => {
+    const preview = build('comparative')
+    const author = projects[1]!.memberEmails[0]!
+    expect(resultsForStudent(preview.results, author).map((result) => result.projectId)).toEqual(['p2'])
+    expect(resultsForStudent(preview.results, author.toUpperCase()).map((result) => result.projectId)).toEqual(['p2'])
+    expect(resultsForStudent(preview.results, 'fora@aluno.ifsc.edu.br')).toEqual([])
+  })
+
+  it('aluno em dois projetos vê os dois; o painel da turma só existe no modo aberto', () => {
+    const preview = build('open')
+    const shared = projects[0]!.memberEmails[0]!
+    const twice = preview.results.map((result) => (result.projectId === 'p3' ? { ...result, audienceEmails: [...result.audienceEmails, shared] } : result))
+    expect(resultsForStudent(twice, shared).map((result) => result.projectId).sort()).toEqual(['p1', 'p3'])
+    expect(preview.board).toHaveLength(4)
+    expect(build('private').board).toEqual([])
+    expect(build('private').overview).toBeNull()
+  })
+})
+

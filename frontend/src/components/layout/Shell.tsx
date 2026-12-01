@@ -7,6 +7,8 @@ import { useEmulators } from '../../config/firebase.ts'
 interface Crumb {
   label: string
   to?: string
+  /** Alternativa a `to` para navegar sem trocar de página (ex.: tela do aluno vista pelo servidor). */
+  onClick?: () => void
 }
 
 const Shell = ({ children }: { children: ReactNode }) => {
@@ -46,7 +48,11 @@ const PageHeader = ({ crumbs, title, subtitle, actions }: { crumbs?: Crumb[]; ti
         {crumbs.map((crumb, index) => (
           <span key={`${crumb.label}-${index}`} className="flex items-center gap-1">
             {index > 0 && <ChevronRight className="size-3.5" aria-hidden />}
-            {crumb.to ? <Link to={crumb.to} className="hover:text-brand-700 hover:underline">{crumb.label}</Link> : <span>{crumb.label}</span>}
+            {crumb.to
+              ? <Link to={crumb.to} className="hover:text-brand-700 hover:underline">{crumb.label}</Link>
+              : crumb.onClick
+                ? <button type="button" onClick={crumb.onClick} className="hover:text-brand-700 hover:underline">{crumb.label}</button>
+                : <span>{crumb.label}</span>}
           </span>
         ))}
       </nav>

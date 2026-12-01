@@ -9,6 +9,7 @@ import LoginPage from './pages/public/LoginPage.tsx'
 const ClassesPage = lazy(() => import('./pages/staff/ClassesPage.tsx'))
 const ClassPage = lazy(() => import('./pages/staff/ClassPage.tsx'))
 const StaffCyclePage = lazy(() => import('./pages/staff/CyclePage.tsx'))
+const StudentScreenPage = lazy(() => import('./pages/staff/cycle/StudentScreen.tsx'))
 const StudentHome = lazy(() => import('./pages/student/StudentHome.tsx'))
 const StudentCyclePage = lazy(() => import('./pages/student/StudentCyclePage.tsx'))
 const EvaluatePage = lazy(() => import('./pages/student/EvaluatePage.tsx'))
@@ -16,13 +17,15 @@ const StudentResultsPage = lazy(() => import('./pages/student/StudentResultsPage
 const PublicCyclePage = lazy(() => import('./pages/student/PublicCyclePage.tsx'))
 const PublicEvaluatePage = lazy(() => import('./pages/student/EvaluatePage.tsx').then((module) => ({ default: module.PublicEvaluatePage })))
 
-const RequireRole = ({ role, children }: { role: Role; children: ReactNode }) => {
+const RequireRole = ({ role, children, bare = false }: { role: Role; children: ReactNode; bare?: boolean }) => {
   const auth = useAuth()
   const location = useLocation()
   if (auth.loading) return <Spinner />
   // Guarda o destino (ex.: link público de votação) para voltar a ele depois do login.
   if (!auth.user) return <Navigate to="/entrar" replace state={{ from: `${location.pathname}${location.search}` }} />
   if (auth.role !== role) return <Navigate to="/" replace />
+  // `bare`: sem cabeçalho do site (ex.: tela do aluno dentro de um iframe na visão do servidor).
+  if (bare) return <Suspense fallback={<Spinner />}>{children}</Suspense>
   return <Shell><Suspense fallback={<Spinner />}>{children}</Suspense></Shell>
 }
 
@@ -40,6 +43,7 @@ const App = () => (
     <Route path="/servidor" element={<RequireRole role="staff"><ClassesPage /></RequireRole>} />
     {/* O último trecho (:tab) é a aba aberta; sem ele, abre a aba padrão. */}
     <Route path="/servidor/turmas/:classId/:tab?" element={<RequireRole role="staff"><ClassPage /></RequireRole>} />
+    <Route path="/servidor/turmas/:classId/ciclos/:cycleId/tela-do-aluno" element={<RequireRole role="staff" bare><StudentScreenPage /></RequireRole>} />
     <Route path="/servidor/turmas/:classId/ciclos/:cycleId/:tab?" element={<RequireRole role="staff"><StaffCyclePage /></RequireRole>} />
     <Route path="/aluno" element={<RequireRole role="student"><StudentHome /></RequireRole>} />
     <Route path="/aluno/turmas/:classId/ciclos/:cycleId" element={<RequireRole role="student"><StudentCyclePage /></RequireRole>} />

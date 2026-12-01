@@ -67,7 +67,7 @@ const ClassesPage = () => {
           <li><strong>Crie a turma</strong> em "Nova turma". Se outro servidor vai ajudar, adicione o e-mail dele na aba <strong>Dados da turma</strong>, em "Servidores com acesso".</li>
           <li><strong>Cadastre os alunos</strong> na aba Alunos: copie a lista de Participantes do SIGAA e cole em "Importar do SIGAA" (também aceita e-mails ou CSV).</li>
           <li><strong>Crie um ciclo de avaliação</strong> com critérios, pesos, prazos e a visibilidade dos resultados. Em Projetos, cole os grupos da planilha (Grupo, Nome e Categoria).</li>
-          <li><strong>Confira e abra o ciclo</strong>: a Prévia ilustrativa mostra como os resultados vão ficar; ao abrir, cada aluno recebe as avaliações que deve fazer, e os QR Codes levam a cada projeto.</li>
+          <li><strong>Confira e abra o ciclo</strong>: a aba Visão do aluno mostra a tela de cada aluno e, na etapa "Prévia dos resultados", como os resultados vão ficar; ao abrir, cada aluno recebe as avaliações que deve fazer, e os QR Codes levam a cada projeto.</li>
           <li><strong>Acompanhe a participação</strong>. Dispense ausentes com justificativa (ou permita encerrar com pendências) e encerre o ciclo.</li>
           <li><strong>Revise os resultados</strong>, também por categoria, e publique quando quiser. A visibilidade pode mudar depois, com uma nova versão.</li>
         </ol>

@@ -54,7 +54,7 @@ Para testar o ciclo inteiro com os seus alunos e projetos sem tocar no Firebase 
 
 Os dados ficam só nos emuladores e somem ao desligá-los. Rodar de novo cria outra turma de ensaio.
 
-No site real, o servidor dispõe de duas abas sem efeito sobre os dados: **Visão do aluno** mostra o painel e o formulário de qualquer aluno, somente para leitura; **Prévia ilustrativa** monta, em memória, o resultado final com avaliações simuladas ou com as já recebidas, como o servidor e cada equipe vão ver.
+No site real, a aba **Visão do aluno** mostra, sem efeito sobre os dados, a tela de qualquer aluno com os mesmos componentes do site do aluno, no computador ou no celular, em três etapas: **Avaliação** (painel e formulários, somente leitura), **Resultados publicados** (a publicação ativa como esse aluno a vê) e **Prévia dos resultados** (calculada em memória com avaliações simuladas ou com as já recebidas). O antigo endereço `/previa` abre essa etapa.
 
 ## Infraestrutura gratuita
 

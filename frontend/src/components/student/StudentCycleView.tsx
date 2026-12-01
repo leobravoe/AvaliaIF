@@ -1,0 +1,91 @@
+import { CheckCircle2, CircleDashed, MinusCircle, PencilLine } from 'lucide-react'
+import { type ClassDoc, type CycleDoc, type ProjectDoc, normalizeEmail, projectCategory } from '@avaliaif/shared'
+import type { Timestamp } from 'firebase/firestore'
+import { PageHeader } from '../layout/Shell.tsx'
+import { Alert, Badge, Card, ProgressBar, buttonClass, type Tone } from '../ui/index.tsx'
+import { formatDateTime } from '../../utils/format.ts'
+import { StudentLink, crumbTo, type StudentNav } from './nav.tsx'
+
+interface StudentCycleViewProps {
+  turma: ClassDoc<Timestamp>
+  cycle: CycleDoc<Timestamp>
+  projects: Array<ProjectDoc<Timestamp> & { id: string }>
+  /** Atribuições do aluno (id, projeto e situação). */
+  assignments: Array<{ id: string; projectId: string; status: 'pending' | 'waived' }>
+  /** Avaliações do aluno, pelo id da atribuição. */
+  evaluations: Array<{ id: string; status: 'draft' | 'submitted' }>
+  email: string
+  nav: StudentNav
+}
+
+/** Painel do ciclo como o aluno o vê: progresso, prazo, projetos e acesso aos resultados. */
+const StudentCycleView = ({ turma, cycle, projects, assignments, evaluations, email, nav }: StudentCycleViewProps) => {
+  const me = normalizeEmail(email)
+  const byProject = new Map(assignments.map((item) => [item.projectId, item]))
+  const evaluationOf = new Map(evaluations.map((item) => [item.id, item]))
+  const required = assignments.filter((item) => item.status === 'pending')
+  const done = required.filter((item) => evaluationOf.get(item.id)?.status === 'submitted').length
+  const remaining = required.length - done
+  const now = Date.now()
+  const accepting = cycle.status === 'open' && now >= cycle.startAt.toMillis() && now < cycle.endAt.toMillis()
+  const published = cycle.status === 'published' || (cycle.status === 'archived' && Boolean(cycle.activePublicationId))
+
+  return (
+    <>
+      <PageHeader crumbs={[crumbTo(nav, 'Minhas turmas', { screen: 'home' }), { label: turma.name }]} title={turma.name} subtitle={cycle.title} />
+      {cycle.description && <Card className="mb-6"><p className="whitespace-pre-wrap text-sm">{cycle.description}</p></Card>}
+      <Card className="mb-6" title="Seu progresso">
+        <div className="flex flex-wrap items-end gap-6">
+          <p className="text-3xl font-bold tabular-nums">{done} de {required.length}</p>
+          <p className="text-3xl font-bold tabular-nums text-brand-700">{required.length ? Math.round((done / required.length) * 100) : 100}%</p>
+        </div>
+        <div className="mt-3"><ProgressBar value={required.length ? (done / required.length) * 100 : 100} label="Progresso das suas avaliações" /></div>
+        <p className="mt-2 text-sm text-slate-600">
+          {remaining > 0 ? `Falta avaliar ${remaining} projeto${remaining > 1 ? 's' : ''} para concluir sua participação.` : 'Você concluiu todas as avaliações obrigatórias.'}
+          {' '}Prazo: {formatDateTime(cycle.endAt)}.
+        </p>
+        {cycle.status === 'editing' && <div className="mt-3"><Alert tone="pending" title="Avaliações pausadas">O servidor está ajustando este ciclo. O que você já salvou está preservado; as avaliações voltam a ser aceitas quando ele reabrir.</Alert></div>}
+        {cycle.status === 'open' && now < cycle.startAt.toMillis() && <div className="mt-3"><Alert tone="info">As avaliações abrem em {formatDateTime(cycle.startAt)}.</Alert></div>}
+        {cycle.status === 'open' && now >= cycle.endAt.toMillis() && <div className="mt-3"><Alert tone="pending">O prazo terminou. Converse com o servidor responsável se houver pendências.</Alert></div>}
+      </Card>
+      <ul className="space-y-3">
+        {projects.map((project) => {
+          const assignment = byProject.get(project.id)
+          const evaluation = assignment ? evaluationOf.get(assignment.id) : undefined
+          const own = project.memberEmails.includes(me)
+          let status: { label: string; tone: Tone; icon: typeof MinusCircle } = { label: 'Não atribuído', tone: 'neutral', icon: MinusCircle }
+          if (own && !assignment) status = { label: 'Seu projeto — avaliação dispensada', tone: 'neutral', icon: MinusCircle }
+          else if (assignment?.status === 'waived') status = { label: 'Avaliação dispensada', tone: 'neutral', icon: MinusCircle }
+          else if (evaluation?.status === 'submitted') status = { label: 'Avaliação concluída', tone: 'success', icon: CheckCircle2 }
+          else if (evaluation) status = { label: 'Rascunho — ainda não conta', tone: 'pending', icon: PencilLine }
+          else if (assignment) status = { label: 'Avaliação pendente', tone: 'pending', icon: CircleDashed }
+          const Icon = status.icon
+          return (
+            <li key={project.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+              <div className="min-w-0">
+                <p className="font-semibold">{project.title}</p>
+                <p className="text-sm text-slate-600">{project.teamName}{' · '}{projectCategory(project)}</p>
+              </div>
+              <div className="flex items-center gap-3">
+                <Badge tone={status.tone}><Icon className="size-3.5" aria-hidden />{status.label}</Badge>
+                {assignment?.status === 'pending' && (
+                  <StudentLink nav={nav} target={{ screen: 'evaluate', projectId: project.id }} className={buttonClass(evaluation?.status === 'submitted' ? 'secondary' : 'primary', 'min-h-9')}>
+                    {evaluation?.status === 'submitted' ? (accepting && cycle.settings.allowEvaluationEditing ? 'Editar' : 'Ver') : accepting ? 'Avaliar' : 'Ver'}
+                    <span className="sr-only"> {project.title}</span>
+                  </StudentLink>
+                )}
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      <Card className="mt-6" title="Resultados da avaliação">
+        {published
+          ? <StudentLink nav={nav} target={{ screen: 'results' }} className={buttonClass()}>Ver resultados publicados</StudentLink>
+          : <p className="text-sm text-slate-600">As notas estarão disponíveis após a conclusão das avaliações e a publicação pelo servidor.</p>}
+      </Card>
+    </>
+  )
+}
+
+export { StudentCycleView }

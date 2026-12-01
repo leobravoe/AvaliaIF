@@ -72,6 +72,15 @@ O ciclo pode aceitar votos de qualquer aluno `@aluno.ifsc.edu.br` (`settings.pub
 
 Ligar ou desligar a opção num ciclo aberto exige pausá-lo para edição.
 
+## 01/12/2026 — Visão do aluno com as mesmas telas do aluno
+
+A antiga "Prévia ilustrativa" e a "Visão do aluno" viraram uma só aba, com três etapas: Avaliação, Resultados publicados e Prévia dos resultados. As telas do aluno (início, ciclo, avaliação e resultados) passaram a ser componentes compartilhados entre o site do aluno e a visão do servidor, que muda apenas a navegação. Assim o servidor vê exatamente o que cada aluno vê, e uma mudança na tela do aluno vale nos dois lugares. As consequências:
+
+- **Recorte por aluno:** os resultados exibidos são os da publicação ativa (ou da prévia) filtrados por `audienceEmails`, o mesmo critério das regras.
+- **Celular:** o modo celular abre a rota `tela-do-aluno` num iframe de 390 px. Como é a mesma origem, o iframe usa a sessão do servidor e lê o aluno escolhido do armazenamento da sessão, sem e-mail na URL.
+- **Somente leitura:** a tela de avaliação ganhou o modo `readOnly`, que não grava nada nem usa a cópia local do navegador.
+- **Endereço antigo:** `/previa` continua funcionando e abre a etapa de prévia.
+
 ## 01/12/2026 — Lista do SIGAA colada em vez de PDF
 
 A importação de alunos deixou de usar o PDF impresso da página Participantes: o servidor seleciona a lista do meio (de "Professores" ao último aluno), copia e cola no campo "Cole aqui a lista do SIGAA". O texto copiado traz cada cartão com rótulos (Curso, Matrícula, Usuário) e dois cartões por linha separados por tabulação, além do texto da foto ("Usuário Off-Line no SIGAA") antes do nome e da situação entre parênteses depois dele; a leitura descarta esses acréscimos. O e-mail continua sendo o Usuário com `@aluno.ifsc.edu.br`, e o total "Alunos (N)" é conferido. A dependência `pdfjs-dist` saiu do projeto. Colar a lista do SIGAA no campo de lista comum também funciona.

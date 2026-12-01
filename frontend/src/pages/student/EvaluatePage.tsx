@@ -72,10 +72,12 @@ interface EvaluationScreenProps {
   save: (input: { scores: Scores; feedback: Feedback; submit: boolean }) => Promise<void>
   afterSubmit: () => void
   reload: () => Promise<void>
+  /** Visão do servidor: mostra as respostas do aluno sem permitir editar nem guardar nada no navegador. */
+  readOnly?: boolean
 }
 
 /** Formulário de avaliação comum à turma (atribuições) e ao público geral (votos opcionais). */
-const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allowDraft, note, save, afterSubmit, reload }: EvaluationScreenProps) => {
+const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allowDraft, note, save, afterSubmit, reload, readOnly = false }: EvaluationScreenProps) => {
   const action = useAction()
   const [form, setForm] = useState<LocalDraft | null>(null)
   const [dirty, setDirty] = useState(false)
@@ -84,7 +86,7 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
 
   useEffect(() => {
     if (form) return
-    const local = readLocal(storageId)
+    const local = readOnly ? null : readLocal(storageId)
     const serverTime = evaluation?.updatedAt?.toMillis() ?? 0
     if (local && local.savedAt > serverTime) {
       setForm(local)
@@ -98,14 +100,14 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
       })
     }
     setServerSavedAt(serverTime || null)
-  }, [evaluation, storageId, form])
+  }, [evaluation, storageId, form, readOnly])
 
   // Cópia no navegador com atraso: não grava a cada passo do arraste.
   useEffect(() => {
-    if (!form || !dirty) return
+    if (!form || !dirty || readOnly) return
     const timer = setTimeout(() => writeLocal(storageId, { ...form, savedAt: Date.now() }), 500)
     return () => clearTimeout(timer)
-  }, [form, dirty, storageId])
+  }, [form, dirty, storageId, readOnly])
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => { if (dirty) event.preventDefault() }
@@ -140,7 +142,7 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
   const now = Date.now()
   const windowOpen = cycle.status === 'open' && now >= cycle.startAt.toMillis() && now < cycle.endAt.toMillis()
   const submitted = evaluation?.status === 'submitted'
-  const editable = windowOpen && (!submitted || cycle.settings.allowEvaluationEditing)
+  const editable = !readOnly && windowOpen && (!submitted || cycle.settings.allowEvaluationEditing)
   const answered = cycle.criteria.filter((criterion) => criterion.id in parsed.scores).length
   const complete = answered === cycle.criteria.length
   const hasErrors = Object.keys(parsed.errors).length > 0
@@ -322,4 +324,4 @@ const PublicEvaluatePage = () => {
 }
 
 export default EvaluatePage
-export { PublicEvaluatePage }
+export { PublicEvaluatePage, EvaluationScreen }

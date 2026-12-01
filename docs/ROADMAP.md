@@ -110,6 +110,12 @@ Próxima pendência: no ciclo real, pausar para edição (se estiver aberto), re
 
 Ajuste: o vídeo de "Importar projetos" também foi regravado com o mouse animado (clique em "Grupo", seleção arrastada até a última categoria, cópia, colagem, prévia e importação), com os nomes da planilha borrados e alunos fictícios no AvaliaIF.
 
+## Visão do aluno reformulada (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| "Visão do aluno" e "Prévia ilustrativa" unidas numa aba com as etapas Avaliação, Resultados publicados e Prévia dos resultados; telas do aluno extraídas para componentes compartilhados com o site do aluno; moldura com a barra do aluno e navegação interna (início, ciclo, avaliação somente leitura, resultados); modo Celular por iframe de 390 px; opções da prévia e etapa na URL; resumo do servidor recolhido; `/previa` redireciona | Unitários (`resultsForStudent`: autor, maiúsculas, quem não integra projeto, aluno em dois projetos, painel só no modo aberto). No navegador, com emuladores: texto da página real do aluno e da Visão do aluno idêntico em "Meu projeto" (3.655 caracteres) e "Todos os projetos" (2.071); formulário sem envio; trilha navegando dentro da moldura; prévia com abas no modo aberto; iframe com o layout de celular; páginas do aluno inalteradas |
+
 ## Início do servidor revisado (01/12/2026)
 
 | Entrega | Verificação |

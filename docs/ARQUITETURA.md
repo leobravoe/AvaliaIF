@@ -94,7 +94,8 @@ O build do Vite usa `base: /avaliaif/` e `BrowserRouter` com endereços limpos. 
 | Endereço (após `/avaliaif`) | Página |
 | --- | --- |
 | `/servidor/turmas/:turma/{ciclos,alunos,dados}` | Turma, com a aba no último trecho |
-| `/servidor/turmas/:turma/ciclos/:ciclo/{configuracao,projetos,participacao,avaliacoes,resultados,publicacao,relatorios,visao-do-aluno,previa}` | Ciclo do servidor |
+| `/servidor/turmas/:turma/ciclos/:ciclo/{configuracao,projetos,participacao,avaliacoes,resultados,publicacao,relatorios,visao-do-aluno}` | Ciclo do servidor (`/previa` antigo leva a `visao-do-aluno?etapa=previa`) |
+| `/servidor/turmas/:turma/ciclos/:ciclo/tela-do-aluno` | Só a tela do aluno, sem cabeçalho, aberta num iframe com largura de celular pela Visão do aluno |
 | `/aluno/turmas/:turma/ciclos/:ciclo/resultados/{meu-projeto,todos}` | Resultados do aluno |
 
-Sem a aba, abre a padrão; aba desconhecida ou indisponível redireciona para ela. Filtros ficam na query string (`categoria`, `publico=turma|geral`, `projeto`, `situacao`, `origem`) e são substituídos sem criar histórico; trocar de aba cria. O aluno escolhido na Visão do aluno fica no `sessionStorage`, para o e-mail não ir à URL.
+A Visão do aluno usa ainda `etapa=avaliacao|publicado|previa`, `aba=todos`, `tela=celular` e, na prévia, `fonte`, `participacao`, `semente` e `visibilidade`. As telas do aluno (`components/student`) são as mesmas no site do aluno e na visão do servidor; só a navegação muda (endereços ou troca de tela dentro da moldura). Sem a aba, abre a padrão; aba desconhecida ou indisponível redireciona para ela. Filtros ficam na query string (`categoria`, `publico=turma|geral`, `projeto`, `situacao`, `origem`) e são substituídos sem criar histórico; trocar de aba cria. O aluno escolhido na Visão do aluno fica no `sessionStorage`, para o e-mail não ir à URL.

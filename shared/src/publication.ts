@@ -221,5 +221,14 @@ const pickAudience = (result: AudienceResult & { byAudience?: Partial<Record<Eva
 const pickOverview = <T>(overview: PublishedOverview<T> | null, audience: EvaluationAudience | 'all'): OverviewAudience | null =>
   overview ? (audience !== 'all' && overview.byAudience?.[audience]) || overview : null
 
-export { buildPublication, pickAudience, pickOverview, PUBLISHED_RESULT_FIELDS, PUBLISHED_BOARD_FIELDS }
+/**
+ * O que um aluno lê de uma publicação: os resultados dos projetos de que é autor (as regras do
+ * Firestore aplicam o mesmo filtro por `audienceEmails`). Panorama e painel da turma são comuns.
+ */
+const resultsForStudent = <T extends { audienceEmails: string[] }>(results: T[], email: string): T[] => {
+  const me = email.trim().toLowerCase()
+  return results.filter((result) => result.audienceEmails.some((item) => item.trim().toLowerCase() === me))
+}
+
+export { buildPublication, pickAudience, pickOverview, resultsForStudent, PUBLISHED_RESULT_FIELDS, PUBLISHED_BOARD_FIELDS }
 export type { BuildPublicationInput, ModerationEntry, AudienceReview }
