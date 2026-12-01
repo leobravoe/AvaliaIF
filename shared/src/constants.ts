@@ -26,6 +26,7 @@ const AUDIT_ACTIONS = [
   'cycle.republish',
   'cycle.revoke',
   'cycle.archive',
+  'cycle.relax',
   'assignment.waive',
   'evaluation.moderate',
 ] as const

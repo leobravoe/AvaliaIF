@@ -593,6 +593,20 @@ const reopenCycle = (db: Firestore, actor: Actor, classId: string, cycleId: stri
     return { status: 'open', closedAt: null, endAt }
   })
 
+/**
+ * Flexibiliza a exigência de todas as avaliações (ausências, desistências), com justificativa
+ * auditada. O ciclo pode então ser encerrado com pendências; avaliações não feitas simplesmente
+ * não entram na apuração e continuam visíveis nos relatórios de participação.
+ */
+const relaxRequirement = async (db: Firestore, actor: Actor, classId: string, cycleId: string, reason: string) => {
+  if (reason.trim().length < 5) throw new OperationError('Justifique a flexibilização (mínimo de 5 caracteres).')
+  return auditedTransition(db, actor, classId, cycleId, 'cycle.relax', reason.trim(), (cycle) => {
+    if (cycle.status !== 'open') throw new OperationError('Somente ciclos em avaliação podem ser flexibilizados.')
+    if (!cycle.settings.requireAllEvaluations) throw new OperationError('O ciclo já permite encerrar com pendências.')
+    return { settings: { ...cycle.settings, requireAllEvaluations: false } }
+  })
+}
+
 const archiveCycle = (db: Firestore, actor: Actor, classId: string, cycleId: string, reason: string) =>
   auditedTransition(db, actor, classId, cycleId, 'cycle.archive', reason, (cycle) => {
     if (!['draft', 'closed', 'published'].includes(cycle.status)) throw new OperationError('Encerre o ciclo antes de arquivar.')
@@ -646,6 +660,20 @@ const waiveAssignment = async (db: Firestore, actor: Actor, classId: string, cyc
 }
 
 // ---------------------------------------------------------------- Aluno
+
+/**
+ * Dispensa, com o mesmo motivo, todas as avaliações pendentes (não enviadas) dos alunos indicados.
+ * Cada dispensa é uma transação auditada; em caso de falha, as anteriores permanecem registradas.
+ */
+const waiveStudents = async (db: Firestore, actor: Actor, classId: string, cycleId: string, emails: string[], reason: string) => {
+  if (reason.trim().length < 5) throw new OperationError('Descreva o motivo da dispensa.')
+  const wanted = new Set(emails.map(normalizeEmail))
+  const [assignments, evaluations] = await Promise.all([listAssignments(db, classId, cycleId), listEvaluations(db, classId, cycleId)])
+  const submitted = new Set(evaluations.filter((item) => item.status === 'submitted').map((item) => item.id))
+  const targets = assignments.filter((item) => wanted.has(item.participantEmail) && item.status === 'pending' && !submitted.has(item.id))
+  for (const item of targets) await waiveAssignment(db, actor, classId, cycleId, item.id, reason)
+  return targets.length
+}
 
 const listMyClasses = async (db: Firestore, actor: Actor) => {
   const snapshot = await getDocs(query(collectionGroup(db, 'members'), where('email', '==', normalizeEmail(actor.email))))
@@ -989,10 +1017,12 @@ export {
   closeCycle,
   reopenCycle,
   archiveCycle,
+  relaxRequirement,
   listAssignments,
   listParticipants,
   listEvaluations,
   waiveAssignment,
+  waiveStudents,
   listMyClasses,
   listMyAssignments,
   listMyEvaluations,

@@ -45,6 +45,8 @@ import {
   updateClass,
   setClassEditors,
   listOwnClasses,
+  relaxRequirement,
+  waiveStudents,
 } from '../../frontend/src/services/operations.ts'
 import { type Person, fullScores, hour, person, seedClass, setupEnvironment, studentEmail, teams } from './helpers.ts'
 
@@ -437,6 +439,45 @@ describe('participação, dispensa e encerramento', () => {
     expect((await getCycle(staff.db, classId, cycleId)).status).toBe('closed')
     // Encerrar não publica (RN23).
     expect((await getCycle(staff.db, classId, cycleId)).activePublicationId).toBeNull()
+  })
+
+  it('dispensa em lote os alunos ausentes, com auditoria por avaliação', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    for (let n = 1; n <= 28; n += 1) await submitAll(n, classId, cycleId)
+    const count = await waiveStudents(staff.db, staff, classId, cycleId, [studentEmail(29), studentEmail(30)], 'Não compareceram à apresentação')
+    expect(count).toBe(8)
+    expect((await getCycle(staff.db, classId, cycleId)).counters).toEqual({ expected: 120, submitted: 112, waived: 8 })
+    const audit = await getDocs(query(collection(staff.db, 'classes', classId, 'auditLogs'), where('action', '==', 'assignment.waive')))
+    expect(audit.size).toBe(8)
+    await assertSucceeds(closeCycle(staff.db, staff, classId, cycleId))
+  })
+
+  it('flexibilização justificada permite encerrar e publicar com pendências', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    for (let n = 1; n <= 27; n += 1) await submitAll(n, classId, cycleId)
+    await expect(closeCycle(staff.db, staff, classId, cycleId)).rejects.toThrow('pendentes')
+    // Aluno não flexibiliza; justificativa vazia é recusada pelas regras mesmo contornando a interface.
+    await assertFails(relaxRequirement(student(1).db, student(1), classId, cycleId, 'Tentativa do aluno'))
+    await expect(relaxRequirement(staff.db, staff, classId, cycleId, '')).rejects.toThrow('Justifique')
+    const auditRef = doc(collection(staff.db, 'classes', classId, 'auditLogs'))
+    const cycle = await getCycle(staff.db, classId, cycleId)
+    const batch = writeBatch(staff.db)
+    batch.set(auditRef, { action: 'cycle.relax', cycleId, target: cycleId, reason: '', actorUid: staff.uid, actorEmail: staff.email, at: serverTimestamp() })
+    batch.update(doc(staff.db, 'classes', classId, 'cycles', cycleId), { settings: { ...cycle.settings, requireAllEvaluations: false }, lastAuditId: auditRef.id, updatedAt: serverTimestamp() })
+    await assertFails(batch.commit())
+    // Não muda outras configurações junto.
+    await assertFails(updateDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId), { 'settings.requireAllEvaluations': false, 'settings.allowSelfEvaluation': true, updatedAt: serverTimestamp() }))
+
+    await relaxRequirement(staff.db, staff, classId, cycleId, 'Três alunos desistiram do curso')
+    await assertSucceeds(closeCycle(staff.db, staff, classId, cycleId))
+    const review = await calculateReview(staff.db, staff, classId, cycleId)
+    expect(review.issues).toEqual([])
+    const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+    const author = student(1)
+    const result = (await loadPublishedResults(author.db, author, classId, cycleId, publicationId)).results[0]!
+    expect(result.statistics!.validEvaluations).toBe(21)
+    const audit = await getDocs(query(collection(staff.db, 'classes', classId, 'auditLogs'), where('action', '==', 'cycle.relax')))
+    expect(audit.docs.map((item) => item.data().reason)).toEqual(['Três alunos desistiram do curso'])
   })
 
   it('não dispensa avaliação já enviada', async () => {

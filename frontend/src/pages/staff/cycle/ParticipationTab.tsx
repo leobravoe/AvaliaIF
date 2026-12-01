@@ -37,7 +37,9 @@ const ParticipationTab = ({ context }: { context: CycleContext }) => {
   const [onlyPending, setOnlyPending] = useState(false)
   const [search, setSearch] = useState('')
   const [selected, setSelected] = useState<string | null>(null)
-  const [waiver, setWaiver] = useState<{ ids: string[]; reason: string } | null>(null)
+  const [waiver, setWaiver] = useState<{ ids: string[]; reason: string; students: number } | null>(null)
+  const [chosen, setChosen] = useState<Set<string>>(new Set())
+  const canWaive = cycle.status === 'open'
 
   const matrix = useMemo(() => {
     if (!data.data) return []
@@ -63,9 +65,20 @@ const ParticipationTab = ({ context }: { context: CycleContext }) => {
   const evaluationsById = new Map((data.data?.evaluations ?? []).map((item) => [item.id, item]))
   const assignmentsById = new Map((data.data?.assignments ?? []).map((item) => [item.id, item]))
 
+  const pendingIds = (row: (typeof matrix)[number]) =>
+    [...row.cells.values()].filter((cell) => cell.state === 'pending' || cell.state === 'draft').map((cell) => cell.assignmentId!)
+  const chosenRows = matrix.filter((row) => chosen.has(row.participant.email) && row.pending > 0)
+  const toggle = (email: string, value: boolean) => setChosen((current) => {
+    const next = new Set(current)
+    if (value) next.add(email)
+    else next.delete(email)
+    return next
+  })
+
   const submitWaiver = () => waiver && action.run('waive', async () => {
     for (const id of waiver.ids) await waiveAssignment(db, actor, classId, cycleId, id, waiver.reason)
     setWaiver(null)
+    setChosen(new Set())
     await Promise.all([data.reload(), context.reload()])
   }, 'Dispensa registrada com auditoria.')
 
@@ -82,6 +95,16 @@ const ParticipationTab = ({ context }: { context: CycleContext }) => {
         </div>
         <Button variant="secondary" icon={<RefreshCw className="size-4" aria-hidden />} busy={data.loading} onClick={() => void Promise.all([data.reload(), context.reload()])}>Atualizar</Button>
       </div>
+      {canWaive && matrix.some((row) => row.pending > 0) && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg bg-slate-50 p-3 text-sm">
+          <span className="text-slate-700">Alunos ausentes ou desistentes: marque-os na primeira coluna e dispense as pendências de uma vez.</span>
+          <Button variant="ghost" className="min-h-8 px-2 text-xs" onClick={() => setChosen(new Set(matrix.filter((row) => row.resolved === 0 && row.required > 0).map((row) => row.participant.email)))}>Marcar quem não enviou nenhuma</Button>
+          {chosen.size > 0 && <Button variant="ghost" className="min-h-8 px-2 text-xs" onClick={() => setChosen(new Set())}>Limpar seleção</Button>}
+          <Button variant="secondary" className="min-h-8" disabled={chosenRows.length === 0} onClick={() => setWaiver({ ids: chosenRows.flatMap(pendingIds), reason: '', students: chosenRows.length })}>
+            Dispensar pendências de {chosenRows.length} aluno(s)…
+          </Button>
+        </div>
+      )}
       <div className="flex flex-wrap gap-3 text-xs" aria-label="Legenda">
         {(['submitted', 'pending', 'draft', 'waived', 'none'] as CellState[]).map((state) => (
           <span key={state} className="flex items-center gap-1"><span className={`grid size-6 place-items-center rounded font-bold ${cellView[state].className}`}>{cellView[state].symbol}</span>{cellView[state].label}</span>
@@ -92,6 +115,7 @@ const ParticipationTab = ({ context }: { context: CycleContext }) => {
           <caption className="sr-only">Matriz de participação: alunos nas linhas, projetos nas colunas.</caption>
           <thead className="bg-slate-50 text-left text-slate-600">
             <tr>
+              {canWaive && <th scope="col" className="w-8 px-2 py-2"><span className="sr-only">Selecionar</span></th>}
               <th scope="col" className="sticky left-0 bg-slate-50 px-3 py-2">Aluno</th>
               {projects.map((project, index) => <th key={project.id} scope="col" className="px-2 py-2 text-center" title={project.title}>P{project.order || index + 1}</th>)}
               <th scope="col" className="px-3 py-2 text-right">Total</th>
@@ -100,6 +124,11 @@ const ParticipationTab = ({ context }: { context: CycleContext }) => {
           <tbody>
             {rows.map((row) => (
               <tr key={row.participant.email} className="border-t border-slate-100">
+                {canWaive && (
+                  <td className="px-2 py-1.5 text-center">
+                    {row.pending > 0 && <input type="checkbox" className="size-4 accent-brand-600" aria-label={`Selecionar ${row.participant.name || row.participant.email}`} checked={chosen.has(row.participant.email)} onChange={(e) => toggle(row.participant.email, e.target.checked)} />}
+                  </td>
+                )}
                 <th scope="row" className="sticky left-0 bg-white px-3 py-1.5 text-left font-normal">
                   <button type="button" className="text-left hover:text-brand-700 hover:underline" onClick={() => setSelected(row.participant.email)}>
                     {row.participant.name || row.participant.email}
@@ -125,7 +154,7 @@ const ParticipationTab = ({ context }: { context: CycleContext }) => {
           <>
             <Button variant="ghost" onClick={() => context.viewAs(detail.participant.email)}>Ver como este aluno</Button>
             {cycle.status === 'open' && detail.pending > 0 && (
-              <Button variant="secondary" onClick={() => setWaiver({ ids: [...detail.cells.values()].filter((cell) => cell.state === 'pending' || cell.state === 'draft').map((cell) => cell.assignmentId!), reason: '' })}>Dispensar todas as pendências…</Button>
+              <Button variant="secondary" onClick={() => setWaiver({ ids: pendingIds(detail), reason: '', students: 1 })}>Dispensar todas as pendências…</Button>
             )}
           </>
         ) : undefined
@@ -145,7 +174,7 @@ const ParticipationTab = ({ context }: { context: CycleContext }) => {
                   {evaluation?.submittedAt && <p className="text-xs text-slate-500">Enviada em {formatDateTime(evaluation.submittedAt)} · revisão {evaluation.revision}</p>}
                   {assignment?.status === 'waived' && <p className="text-xs text-slate-500">Dispensa em {formatDateTime(assignment.waivedAt)}: {assignment.waiverReason}</p>}
                   {cycle.status === 'open' && (cell.state === 'pending' || cell.state === 'draft') && (
-                    <Button variant="ghost" className="mt-1 min-h-8 px-2 text-xs" onClick={() => setWaiver({ ids: [cell.assignmentId!], reason: '' })}>Dispensar…</Button>
+                    <Button variant="ghost" className="mt-1 min-h-8 px-2 text-xs" onClick={() => setWaiver({ ids: [cell.assignmentId!], reason: '', students: 1 })}>Dispensar…</Button>
                   )}
                 </li>
               )
@@ -159,6 +188,7 @@ const ParticipationTab = ({ context }: { context: CycleContext }) => {
       }>
         {waiver && (
           <div className="space-y-3">
+            <p className="text-sm font-medium">{waiver.ids.length} avaliação(ões) de {waiver.students} aluno(s).</p>
             <p className="text-sm text-slate-600">A avaliação deixa de ser obrigatória, mas continua nos relatórios de auditoria com o motivo, o responsável e a data. Avaliações já enviadas não podem ser dispensadas.</p>
             <Field label="Motivo *">{(id) => <Textarea id={id} value={waiver.reason} maxLength={500} placeholder="Ex.: matrícula cancelada em 10/11" onChange={(e) => setWaiver({ ...waiver, reason: e.target.value })} />}</Field>
             {action.error && <Alert tone="danger">{action.error}</Alert>}

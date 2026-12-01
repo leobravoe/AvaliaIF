@@ -35,6 +35,7 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 | abrindo → aberto | `counters.expected > 0`, contadores zerados, auditoria `cycle.open`. |
 | aberto → aberto (prazo) | Novo `endAt` posterior ao atual, auditoria `cycle.extend`. |
 | aberto → aberto (dispensa) | +1 em `waived`, atribuição pendente passa a dispensada na mesma requisição, justificativa com 5+ caracteres, sem avaliação enviada, auditoria `assignment.waive`. |
+| aberto → aberto (flexibilização) | Só `settings.requireAllEvaluations` muda, de verdadeiro para falso, com auditoria `cycle.relax` e justificativa com 5+ caracteres. |
 | aberto → encerrado | `submitted + waived == expected` quando o ciclo exige todas as avaliações; auditoria `cycle.close`. |
 | encerrado → aberto | Sem publicação ativa, novo prazo futuro, auditoria `cycle.reopen`. |
 | encerrado → publicado | A publicação apontada ficou `complete` na mesma requisição, com versão +1, auditoria `cycle.publish`. |

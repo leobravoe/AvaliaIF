@@ -12,6 +12,7 @@ import {
   listAuditLogs,
   listPublications,
   publishResults,
+  relaxRequirement,
   reopenCycle,
   revokePublication,
 } from '../../../services/operations.ts'
@@ -28,12 +29,13 @@ const actionLabels: Record<string, string> = {
   'cycle.republish': 'Resultados republicados',
   'cycle.revoke': 'Publicação revogada',
   'cycle.archive': 'Ciclo arquivado',
+  'cycle.relax': 'Encerramento com pendências permitido',
   'assignment.waive': 'Dispensa registrada',
 }
 
 const statusLabels = { preparing: 'Em preparo (não visível)', complete: 'Visível', superseded: 'Substituída', revoked: 'Revogada' }
 
-type Dialog = { kind: 'publish' | 'republish' | 'revoke' | 'reopen' | 'archive'; reason: string; endAt: string } | null
+type Dialog = { kind: 'publish' | 'republish' | 'revoke' | 'reopen' | 'archive' | 'relax'; reason: string; endAt: string } | null
 
 const PublicationTab = ({ context }: { context: CycleContext }) => {
   const actor = useActor()
@@ -55,7 +57,12 @@ const PublicationTab = ({ context }: { context: CycleContext }) => {
   const requirements = [
     { ok: cycle.criteria.length > 0, label: 'Critérios de avaliação configurados' },
     { ok: cycle.counters.expected > 0, label: 'Projetos e alunos validados na abertura' },
-    { ok: !cycle.settings.requireAllEvaluations || pending === 0, label: pending ? `Todas as avaliações obrigatórias recebidas (${pending} pendentes)` : 'Todas as avaliações obrigatórias recebidas' },
+    {
+      ok: !cycle.settings.requireAllEvaluations || pending === 0,
+      label: !cycle.settings.requireAllEvaluations && pending > 0
+        ? `Pendências permitidas por decisão justificada (${pending} avaliações não serão consideradas)`
+        : pending ? `Todas as avaliações obrigatórias recebidas ou dispensadas (${pending} pendentes)` : 'Todas as avaliações obrigatórias recebidas ou dispensadas',
+    },
     { ok: closed && Boolean(reviewFresh) && review!.issues.length === 0, label: 'Ciclo encerrado e resultados consolidados sem inconsistências' },
   ]
   const ready = requirements.every((item) => item.ok)
@@ -73,6 +80,7 @@ const PublicationTab = ({ context }: { context: CycleContext }) => {
       if (dialog.kind === 'revoke') await revokePublication(db, actor, classId, cycleId, reason)
       if (dialog.kind === 'reopen') await reopenCycle(db, actor, classId, cycleId, fromLocalInput(dialog.endAt), reason)
       if (dialog.kind === 'archive') await archiveCycle(db, actor, classId, cycleId, reason)
+      if (dialog.kind === 'relax') await relaxRequirement(db, actor, classId, cycleId, reason)
       await after()
     }, {
       publish: 'Resultados publicados simultaneamente para todos os alunos autorizados.',
@@ -80,6 +88,7 @@ const PublicationTab = ({ context }: { context: CycleContext }) => {
       revoke: 'Publicação revogada e preservada para auditoria.',
       reopen: 'Ciclo reaberto para avaliações.',
       archive: 'Ciclo arquivado.',
+      relax: 'O ciclo pode ser encerrado com as pendências atuais. A decisão foi registrada na auditoria.',
     }[dialog.kind])
   }
 
@@ -99,7 +108,17 @@ const PublicationTab = ({ context }: { context: CycleContext }) => {
             </li>
           ))}
         </ul>
-        <p className="mt-3 text-xs text-slate-500">Encerrar não publica. Mesmo com 100% de participação, a publicação depende da sua confirmação. Não há opção para ignorar pendências: use dispensas justificadas.</p>
+        {cycle.status === 'open' && cycle.settings.requireAllEvaluations && pending > 0 && (
+          <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
+            <p className="font-semibold text-amber-900">Há {pending} avaliações pendentes. Para encerrar, escolha um caminho:</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-amber-900">
+              <li><strong>Dispensar alunos ausentes ou desistentes</strong> na aba Participação: selecione os alunos e registre o motivo uma única vez.</li>
+              <li><strong>Permitir encerrar com pendências</strong>: as avaliações não feitas deixam de bloquear o encerramento e não entram nas médias. A decisão exige justificativa e fica na auditoria.</li>
+            </ul>
+            <Button variant="secondary" className="mt-2" onClick={() => setDialog({ kind: 'relax', reason: '', endAt: '' })}>Permitir encerrar com pendências…</Button>
+          </div>
+        )}
+        <p className="mt-3 text-xs text-slate-500">Encerrar não publica. Mesmo com 100% de participação, a publicação depende da sua confirmação.</p>
         <div className="mt-4 flex flex-wrap gap-2">
           {cycle.status === 'open' && (
             <Button busy={action.busy === 'close'} disabled={cycle.settings.requireAllEvaluations && pending > 0} onClick={() => void action.run('close', async () => {
@@ -153,7 +172,7 @@ const PublicationTab = ({ context }: { context: CycleContext }) => {
         </ul>
       </Card>
 
-      <Modal title={dialog ? { publish: 'Publicar resultados', republish: 'Republicar resultados', revoke: 'Revogar publicação', reopen: 'Reabrir avaliações', archive: 'Arquivar ciclo' }[dialog.kind] : ''} open={dialog !== null} onClose={() => setDialog(null)} footer={
+      <Modal title={dialog ? { publish: 'Publicar resultados', republish: 'Republicar resultados', revoke: 'Revogar publicação', reopen: 'Reabrir avaliações', archive: 'Arquivar ciclo', relax: 'Permitir encerrar com pendências' }[dialog.kind] : ''} open={dialog !== null} onClose={() => setDialog(null)} footer={
         <>
           <Button variant="secondary" onClick={() => setDialog(null)}>Cancelar</Button>
           <Button variant={dialog?.kind === 'revoke' ? 'danger' : 'primary'} busy={action.busy === dialog?.kind} disabled={dialog !== null && dialog.kind !== 'publish' && dialog.kind !== 'archive' && dialog.reason.trim().length < 5} onClick={confirm}>Confirmar</Button>
@@ -168,6 +187,13 @@ const PublicationTab = ({ context }: { context: CycleContext }) => {
               <Field label="Novo prazo">{(id) => <Input id={id} type="datetime-local" value={dialog.endAt} onChange={(e) => setDialog({ ...dialog, endAt: e.target.value })} />}</Field>
             )}
             {dialog.kind === 'archive' && <p>O ciclo deixa de aceitar alterações. Resultados publicados continuam disponíveis para consulta.</p>}
+            {dialog.kind === 'relax' && (
+              <>
+                <p>Hoje há <strong>{pending}</strong> avaliações pendentes. Depois desta decisão, o ciclo pode ser encerrado mesmo que elas não sejam feitas. Até o encerramento, os alunos continuam podendo avaliar dentro do prazo.</p>
+                <p>As avaliações não realizadas não entram nas médias e continuam listadas nos relatórios de participação e de pendências. Projetos com poucas avaliações podem ter distribuição e comentários retidos pelo mínimo de divulgação.</p>
+                <p className="text-slate-600">Se poucos alunos faltaram, prefira dispensá-los individualmente na aba Participação.</p>
+              </>
+            )}
             <Field label={dialog.kind === 'publish' || dialog.kind === 'archive' ? 'Observação (opcional)' : 'Justificativa * (registrada na auditoria)'}>
               {(id) => <Textarea id={id} value={dialog.reason} maxLength={1000} onChange={(e) => setDialog({ ...dialog, reason: e.target.value })} />}
             </Field>

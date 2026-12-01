@@ -37,3 +37,12 @@ Os critérios ficam no documento do ciclo (no máximo 10), com `criteriaIds` e `
 ## 01/12/2026 — Co-servidores por turma
 
 A turma ganha `editorEmails`, com até 10 e-mails `@ifsc.edu.br` cadastrados pelo responsável. Nas regras, `isOwner` passa a aceitar o responsável ou um desses e-mails verificados. Os co-servidores gerenciam alunos, ciclos, projetos, apuração e publicação. Somente o responsável altera a lista e arquiva ou reativa a turma, e `ownerUid` não muda. O cadastro por e-mail permite incluir quem ainda não entrou no sistema. Consequências: a lista "Minhas turmas" faz duas consultas (próprias e `editorEmails array-contains`); remover um co-servidor retira o acesso imediatamente; a auditoria registra o e-mail de quem executou cada ação crítica.
+
+## 01/12/2026 — Pendências por ausência ou desistência
+
+Exigir 100% das avaliações bloqueava o encerramento quando um aluno faltava ou abandonava o curso. Esta decisão flexibiliza a anterior "não há botão para ignorar pendências" (seção 10.2 da proposta) e cria dois caminhos auditados:
+
+1. **Dispensa em lote:** na aba Participação, marcar os alunos (há um atalho para quem não enviou nenhuma avaliação) e registrar o motivo uma vez. Cada avaliação dispensada continua tendo a própria auditoria.
+2. **Flexibilização justificada:** na Central de publicação, "Permitir encerrar com pendências" muda `requireAllEvaluations` para falso com auditoria `cycle.relax` e justificativa obrigatória.
+
+As avaliações não realizadas não entram nas médias e continuam nos relatórios de participação e pendências. A mudança é de mão única durante o ciclo.

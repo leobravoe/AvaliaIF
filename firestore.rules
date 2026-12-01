@@ -234,7 +234,7 @@ service cloud.firestore {
         allow create: if isOwner(classId)
           && request.resource.data.keys().hasOnly(['action', 'cycleId', 'target', 'reason', 'actorUid', 'actorEmail', 'at'])
           && request.resource.data.action in ['cycle.open', 'cycle.extend', 'cycle.close', 'cycle.reopen',
-               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'assignment.waive', 'evaluation.moderate']
+               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'cycle.relax', 'assignment.waive', 'evaluation.moderate']
           && str(request.resource.data.cycleId, 1, 100)
           && str(request.resource.data.target, 0, 300)
           && str(request.resource.data.reason, 0, 1000)
@@ -337,6 +337,14 @@ service cloud.firestore {
               && get(assignmentPath(d.lastWaiver)).data.status == 'pending'
               && getAfter(assignmentPath(d.lastWaiver)).data.status == 'waived'
               && getAfter(assignmentPath(d.lastWaiver)).data.waivedAt == request.time)
+            // Flexibilização justificada: permite encerrar sem todas as avaliações (ausências, desistências).
+            || (o.status == 'open' && d.status == 'open'
+              && onlyChanged(['settings', 'lastAuditId', 'updatedAt'])
+              && d.settings.diff(o.settings).affectedKeys().hasOnly(['requireAllEvaluations'])
+              && o.settings.requireAllEvaluations == true
+              && d.settings.requireAllEvaluations == false
+              && auditedNow(classId, d.lastAuditId, 'cycle.relax', cycleId)
+              && getAfter(auditPath(classId, d.lastAuditId)).data.reason.trim().size() >= 5)
             // Encerramento: exige zero pendências quando configurado (RN20).
             || (o.status == 'open' && d.status == 'closed'
               && onlyChanged(['status', 'closedAt', 'lastAuditId', 'updatedAt'])

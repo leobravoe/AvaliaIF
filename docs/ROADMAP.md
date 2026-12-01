@@ -35,6 +35,13 @@
 | Aba **Visão do aluno**: painel e formulário de qualquer aluno, somente leitura, antes e depois da abertura | Conferida no navegador; o servidor continua sem permissão para gravar avaliações (testes de regras) |
 | Aba **Prévia ilustrativa**: apuração e publicação em memória, com avaliações simuladas ou reais, teste de visibilidade e PDF de exemplo | Testes unitários (determinismo, escalas, anonimato, visibilidade, pendências) e conferência no navegador nos dois modos |
 
+## Pendências por ausência (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Dispensa em lote na Participação, com atalho para quem não enviou nenhuma avaliação | Testes nos emuladores (8 dispensas, 8 registros de auditoria) e no navegador (5 avaliações de 2 alunos de uma vez) |
+| "Permitir encerrar com pendências" com justificativa auditada | Testes: aluno e justificativa vazia recusados, outras configurações bloqueadas, encerramento e publicação com 21 avaliações válidas |
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
