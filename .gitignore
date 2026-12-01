@@ -12,3 +12,4 @@ firebase-adminsdk*.json
 !frontend/.env.emulators
 firestore-debug.log
 ui-debug.log
+dados-locais/
