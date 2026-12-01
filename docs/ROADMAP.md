@@ -26,9 +26,14 @@
 | Inclusão tardia de aluno em ciclo aberto | Adiada: hoje se resolve com dispensa ou novo ciclo |
 | Compartilhamento entre servidores, e-mail, bancas, SIGAA, entre turmas, certificados, IA | Futuras, conforme a proposta |
 
-## Próxima tarefa (etapa 11)
+## Etapa 11 — implantação
 
-1. No console do Firebase: registrar o app Web, ativar o provedor Google, criar o Firestore padrão e incluir `leobravoe.github.io` nos domínios autorizados.
-2. No GitHub: definir as variáveis `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID` e `VITE_FIREBASE_APP_ID`, e escolher **GitHub Actions** como origem do Pages.
-3. Publicar regras e índices: `npx firebase login` e `npx firebase deploy --only firestore`.
-4. Homologar com uma conta institucional real de servidor e de aluno; validar a publicação manual antes de usar dados acadêmicos.
+| Item | Situação |
+| --- | --- |
+| App Web registrado, login Google ativo, domínio `leobravoe.github.io` autorizado | Feito em 30/11/2026 |
+| Firestore padrão em `southamerica-east1`, edição Standard, modo fechado | Feito em 30/11/2026 |
+| Variáveis `VITE_FIREBASE_*` no repositório; repositório público; Pages com origem GitHub Actions | Feito; site em https://leobravoe.github.io/AvaliaIF/ |
+| Regras e índices publicados (`npx firebase deploy --only firestore`) | Pendente: requer o login do Firebase do responsável |
+| Homologação com contas institucionais reais de servidor e aluno | Pendente |
+
+Próxima tarefa: concluir o deploy das regras e homologar o ciclo completo com contas reais antes de cadastrar dados acadêmicos.
