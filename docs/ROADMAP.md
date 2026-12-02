@@ -145,6 +145,14 @@ Ajuste: os vídeos saíram da aba do servidor e foram para a página do ciclo do
 
 Próxima pendência: publicar as regras (`npx firebase deploy --only firestore`) e conferir no console os itens listados em "Lacunas residuais" de SEGURANCA.
 
+## Teste de intrusão: auditoria vinculada à transição (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Segunda rodada de pentest registrada em [SEGURANCA](SEGURANCA.md). Achado SEG-02 (baixa): dono ou co-servidor gravava em `auditLogs` registros avulsos, como uma revogação que não aconteceu. Agora todo registro exige que o ciclo aponte para ele na mesma escrita (`lastAuditId` ou `lastWaiver`); `evaluation.moderate`, sem uso, saiu da lista | Teste com marcador falhando nas regras antigas e passando nas novas; regras nos emuladores (52 testes), unitários (46), typecheck e build. Sondagens: 16 acessos indevidos negados, entre eles servidor de outra turma, co-servidor removido, versão substituída e escritas de aluno em perfil, matrícula e auditoria |
+
+Próxima pendência: decidir se a moderação de comentários precisa de histórico auditado (RN31) e publicar as regras com SEG-01 e SEG-02.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

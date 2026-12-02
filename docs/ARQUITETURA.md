@@ -14,7 +14,7 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 | `evaluationTemplates/{id}` | servidor dono | servidor dono | Critérios, rubrica e regras reutilizáveis. |
 | `classes/{classId}` | servidor dono; co-servidores (exceto `editorEmails` e `status`) | dono e co-servidores; aluno com matrícula ativa | Sem exclusão. Arquivamento por `status`, só pelo dono. `editorEmails` lista até 10 servidores `@ifsc.edu.br` que gerenciam a turma. |
 | `classes/{c}/members/{email}` | servidor dono | dono; o próprio aluno | O id é o e-mail normalizado. Reimportar não duplica. O aluno encontra as turmas por consulta de grupo `members where email == eu`. |
-| `classes/{c}/auditLogs/{id}` | servidor dono, só inclusão | dono | Toda transição crítica exige um registro novo na mesma requisição. |
+| `classes/{c}/auditLogs/{id}` | servidor dono, só inclusão, junto da transição | dono | Toda transição crítica exige um registro novo na mesma requisição, e todo registro exige que o ciclo aponte para ele (`lastAuditId` ou `lastWaiver`) na mesma escrita ([SEG-02](SEGURANCA.md#seg-02)). |
 | `classes/{c}/cycles/{cycleId}` | servidor (transições); aluno (só o contador de envios) | dono; aluno, exceto em rascunho e abertura | Critérios embutidos com `criteriaIds` e `criteriaMax` para validação sem laços. Limite de 10 critérios. |
 | `…/projects/{id}` | dono, só em rascunho | dono; aluno | Integrantes escolhidos entre os alunos da turma. `category` (até 60 caracteres) agrupa os projetos nos resultados; ausente vale "Projetos". |
 | `…/participants/{email}` | dono, só durante a abertura | dono | Retrato fixo da turma (RN34). |

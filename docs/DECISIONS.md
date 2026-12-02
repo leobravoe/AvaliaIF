@@ -125,3 +125,7 @@ A seção 12.3 da proposta prevê os modos privado, comparativo e compartilhado.
 ## 01/12/2026 — Nenhum e-mail de aluno em documentos lidos pela turma ou pelo público
 
 As regras do Firestore liberam documentos inteiros, não campos. Todo documento lido por mais de uma pessoa (ciclo, `publicProjects`, `board`, `overview`) não pode conter e-mail de aluno nem id que o embuta, como `projeto__e-mail`. No ciclo, `lastSubmission` guarda o projeto e `lastWaiver` guarda o id da auditoria da dispensa; as regras reconstroem o id da avaliação com o e-mail do token. Consequência: novos campos de controle em documentos compartilhados precisam de ids opacos, e um teste deve afirmar a ausência de `@` no documento lido pelo papel com menos acesso. Ver [SEG-01](SEGURANCA.md#seg-01).
+
+## 01/12/2026 — Auditoria só junto da operação registrada
+
+Complementa a decisão "Integridade só com regras do Firestore". Além de cada transição exigir um registro novo, cada registro de `auditLogs` exige que o ciclo aponte para ele na mesma escrita: `lastAuditId` nas transições e `lastWaiver` nas dispensas. Motivo: o histórico deve refletir operações reais (RN31), e não aceitar registros avulsos ([SEG-02](SEGURANCA.md#seg-02)). Consequência: uma nova ação auditada precisa de um campo no ciclo (ou em outro documento verificado pela regra) que aponte para o registro. A ação `evaluation.moderate` foi retirada até a moderação ganhar uma transição própria.

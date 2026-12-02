@@ -228,14 +228,24 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // ----- Auditoria: somente inclusão -----
+      // ----- Auditoria: somente inclusão, sempre junto da operação registrada (SEG-02) -----
       match /auditLogs/{logId} {
+        // O ciclo, depois da escrita, precisa apontar para este registro: `lastAuditId` nas
+        // transições do ciclo e `lastWaiver` nas dispensas. Registro avulso é recusado.
+        function linkedToTransition(d) {
+          let cycleAfter = getAfter(cyclePath(classId, d.cycleId)).data;
+          return d.action == 'assignment.waive'
+            ? cycleAfter.lastWaiver == logId
+            : cycleAfter.lastAuditId == logId;
+        }
+
         allow read: if isOwner(classId);
         allow create: if isOwner(classId)
           && request.resource.data.keys().hasOnly(['action', 'cycleId', 'target', 'reason', 'actorUid', 'actorEmail', 'at'])
           && request.resource.data.action in ['cycle.open', 'cycle.extend', 'cycle.close', 'cycle.reopen',
-               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'cycle.relax', 'cycle.edit', 'cycle.visibility', 'assignment.waive', 'evaluation.moderate']
+               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'cycle.relax', 'cycle.edit', 'cycle.visibility', 'assignment.waive']
           && str(request.resource.data.cycleId, 1, 100)
+          && linkedToTransition(request.resource.data)
           && str(request.resource.data.target, 0, 300)
           && str(request.resource.data.reason, 0, 1000)
           && request.resource.data.actorUid == request.auth.uid
