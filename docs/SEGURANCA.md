@@ -199,6 +199,57 @@ npm run test:rules
 
 O bloco "auditoria vinculada à transição" contém os dois cenários do SEG-02.
 
+## Rodada de 02/12/2026
+
+**Escopo:** sem foco definido. Desde a segunda rodada, mudaram:
+
+- a moderação auditada (regras de `moderation` e de `auditLogs`, `moderateEvaluation`, `ModerationDoc`);
+- o override do `@grpc/grpc-js`;
+- as actions fixadas por SHA;
+- a configuração do console.
+
+A rodada foi a esse código novo, ao isolamento entre turmas com e-mails realmente distintos e à proteção do CSV contra fórmulas, que não tinha teste. Feita nos emuladores, com dados fictícios.
+
+**Papéis:** dois servidores com turmas distintas, co-servidor, alunos ativos e um aluno matriculado só na turma B (e-mail que não existe na turma A).
+
+**Bateria base:** typecheck, `test:unit` (46), `test:rules` (53) e build verdes; `npm audit --omit=dev` sem vulnerabilidades, com `@grpc/grpc-js` 1.14.7. Depois da rodada: 48 e 53.
+
+### Mapa de ataque
+
+| Classe | Onde no AvaliaIF | Resultado |
+| --- | --- | --- |
+| A09 / RN31: forjamento da auditoria da moderação | `target` com barras (caminho injetado em `moderationPath`), um registro para duas moderações, registro de outro ciclo da mesma turma, `auditId` reaproveitado | Negado nos quatro casos |
+| API5 BFLA | moderar com o ciclo aberto; servidor de outra turma moderando | Negado |
+| API1 BOLA entre turmas | aluno só da turma B lendo a turma, os ciclos e os projetos de A; aluno de A lendo ciclo e matrículas de B; `listMyClasses` | Negado; o aluno de B vê só a turma B |
+| API3 BOPLA | co-servidor gravando resultado com `audienceEmails` ampliado | Permitido, dentro do modelo de confiança (ver pistas) |
+| A03 Injeção de fórmula | `csvCell` em `frontend/src/utils/exporters.ts`; XLSX pelo `write-excel-file` | Proteção correta (prefixo `'` em `= + - @`, tabulação e retorno, como recomenda a OWASP); XLSX só gera fórmula com `type: 'Formula'`, que o app não usa. Faltava teste: acrescentado em `tests/unit/exporters.test.ts`, que falha se a proteção for retirada |
+| A06 Dependências | `npm audit --omit=dev`, `npm ls @grpc/grpc-js` | Sem vulnerabilidades; só a 1.14.7 instalada |
+
+### Achados
+
+Nenhum. Um resultado limpo: as sondagens acima foram negadas ou se mostraram comportamento previsto.
+
+### Pistas descartadas
+
+- **Co-servidor ampliando o público de um resultado:** as regras de `results/{projectId}` não conferem `audienceEmails` contra os integrantes do projeto. Um dono ou co-servidor pode, na própria turma, publicar o resultado de uma equipe (nota acadêmica e comentários) para outros alunos. Isso está dentro do modelo de confiança: quem publica é um servidor autorizado, e a conferência de consistência (RN33) roda na sessão dele. Endurecer pelas regras exigiria um `get()` do projeto por resultado; como a publicação grava em lotes de 100 e as regras aceitam 20 acessos a documentos por requisição em lote, a publicação de turmas com mais de cerca de 15 projetos passaria a falhar.
+- **Isolamento aparente entre turmas nas rodadas anteriores:** desta vez as turmas usaram e-mails distintos, como pede o prompt, e o isolamento se confirmou.
+
+### Lacunas residuais
+
+Sem lacunas novas. A situação das anteriores está em "Acompanhamento das lacunas".
+
+### Como reproduzir
+
+```powershell
+npm run test:unit
+```
+
+```powershell
+npm run test:rules
+```
+
+O arquivo `tests/unit/exporters.test.ts` cobre a proteção do CSV; os blocos "auditoria vinculada à transição" e "moderação" de `tests/security/rules.test.ts` cobrem a auditoria.
+
 ## Acompanhamento das lacunas
 
 Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualize a linha e registre no ROADMAP.

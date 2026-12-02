@@ -177,6 +177,14 @@ Próxima pendência: publicar as regras e conferir o console (itens abertos em "
 
 Próxima pendência: publicar as regras (`npx firebase deploy --only firestore`) e homologar o ciclo completo com contas reais.
 
+## Terceira rodada de pentest (02/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Rodada registrada em [SEGURANCA](SEGURANCA.md), sem achados. Teste novo da proteção do CSV contra fórmulas (`tests/unit/exporters.test.ts`, com `csvCell` exportado). Co-servidor ampliando `audienceEmails` registrado como pista dentro do modelo de confiança | Sondagens nos emuladores: forjamentos da moderação auditada, moderação com ciclo aberto e por outro servidor, e isolamento entre turmas com e-mails distintos, todos negados. O teste do CSV falha com a proteção retirada e passa com ela. Unitários (48), regras (53), typecheck e build |
+
+Próxima pendência: publicar as regras e homologar o ciclo completo com contas reais.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

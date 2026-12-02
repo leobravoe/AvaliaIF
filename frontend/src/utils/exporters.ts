@@ -140,5 +140,5 @@ const exportPdf = async (title: string, subtitle: string, sections: PdfSection[]
   pdf.save(`${safeName(fileBase)}.pdf`)
 }
 
-export { exportCsv, exportXlsx, exportPdf, buildPdf, safeName }
+export { exportCsv, exportXlsx, exportPdf, buildPdf, safeName, csvCell }
 export type { Table, PdfSection, Cell }
