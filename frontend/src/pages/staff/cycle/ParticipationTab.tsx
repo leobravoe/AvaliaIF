@@ -193,7 +193,7 @@ const ParticipationTab = ({ context }: { context: CycleContext }) => {
         )}
       </Modal>
 
-      <Modal title="Dispensa justificada" open={waiver !== null} onClose={() => setWaiver(null)} footer={
+      <Modal title="Dispensa justificada" open={waiver !== null} onClose={() => setWaiver(null)} busy={action.busy === 'waive'} dirty={(waiver?.reason.trim() ?? '') !== ''} footer={
         <Button busy={action.busy === 'waive'} disabled={!waiver || waiver.reason.trim().length < 5} onClick={() => void submitWaiver()}>Registrar dispensa ({waiver?.ids.length ?? 0})</Button>
       }>
         {waiver && (

@@ -20,6 +20,7 @@ import {
   calculateReview,
   closeCycle,
   createClass,
+  duplicateClass,
   extendDeadline,
   getCycle,
   importMembers,
@@ -238,6 +239,47 @@ describe('turmas e matrículas', () => {
     await assertSucceeds(updateClass(staff.db, classId, { ...saved, status: 'archived' }))
     expect((await getClass(staff.db, classId)).status).toBe('archived')
     await assertFails(updateClass(otherStaff.db, classId, { ...saved, name: 'Invadida' }))
+  })
+
+  it('cor da turma: Branco por padrão, só ids da paleta, editável pelo co-servidor e não pelo aluno', async () => {
+    const { classId } = await seedClass(staff, { open: false })
+    expect((await getClass(staff.db, classId)).color).toBe('branco')
+    const loaded = await getClass(staff.db, classId)
+    await assertSucceeds(updateClass(staff.db, classId, { ...loaded, color: 'pavao' }))
+    expect((await getClass(staff.db, classId)).color).toBe('pavao')
+
+    const write = (color: unknown) => updateDoc(doc(staff.db, 'classes', classId), { color, updatedAt: serverTimestamp() })
+    await assertFails(write('azul'))
+    await assertFails(write('#039BE5'))
+    await assertFails(write(3))
+    await assertFails(write(''))
+    await expect(updateClass(staff.db, classId, { color: 'azul' })).rejects.toThrow('cores da lista')
+
+    await setClassEditors(staff.db, staff, classId, ['colega@ifsc.edu.br'])
+    const colleague = person(env, 'staff3', 'colega@ifsc.edu.br')
+    await assertSucceeds(updateClass(colleague.db, classId, { color: 'uva' }))
+    await assertFails(updateClass(student(1).db, classId, { color: 'tomate' }))
+    expect((await getClass(staff.db, classId)).color).toBe('uva')
+
+    // A cópia mantém a cor da turma de origem.
+    const copyId = await duplicateClass(staff.db, staff, classId, { name: 'Cópia', copyMembers: false })
+    expect((await getClass(staff.db, copyId)).color).toBe('uva')
+  })
+
+  it('turma cadastrada antes das cores continua editável e arquivável sem o campo', async () => {
+    const ref = doc(collection(staff.db, 'classes'))
+    await assertSucceeds(setDoc(ref, {
+      name: 'Turma antiga', campus: '', course: '', subject: '', year: 2026, semester: '1', description: '',
+      ownerUid: staff.uid, ownerEmail: staff.email, editorEmails: [], status: 'active',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }))
+    const legacy = await getClass(staff.db, ref.id)
+    expect(legacy.color).toBeUndefined()
+    await assertSucceeds(updateClass(staff.db, ref.id, { ...legacy, description: 'Sem cor ainda' }))
+    expect((await getClass(staff.db, ref.id)).color).toBeUndefined()
+    await assertSucceeds(updateClass(staff.db, ref.id, { ...legacy, status: 'archived' }))
+    await assertSucceeds(updateClass(staff.db, ref.id, { color: 'salvia' }))
+    expect((await getClass(staff.db, ref.id)).color).toBe('salvia')
   })
 
   it('reimportar a lista preserva vínculos e evita duplicatas', async () => {

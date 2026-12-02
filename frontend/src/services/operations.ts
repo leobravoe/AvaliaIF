@@ -47,6 +47,9 @@ import {
   type StaffGradeDoc,
   type TemplateDoc,
   MAX_CLASS_EDITORS,
+  DEFAULT_CLASS_COLOR,
+  classColor,
+  isClassColorId,
   STUDENT_VISIBLE_CYCLE_STATUSES,
   DEFAULT_PROJECT_CATEGORY,
   projectCategory,
@@ -128,12 +131,15 @@ interface ClassInput {
   year: number
   semester: string
   description: string
+  /** Id de `CLASS_COLORS` (validado aqui e nas regras); ausente, vale a cor padrão. */
+  color?: string
 }
 
 const createClass = async (db: Firestore, actor: Actor, input: ClassInput): Promise<string> => {
   const ref = doc(collection(db, 'classes'))
   await setDoc(ref, {
     ...input,
+    color: isClassColorId(input.color) ? input.color : DEFAULT_CLASS_COLOR,
     ownerUid: actor.uid,
     ownerEmail: normalizeEmail(actor.email),
     editorEmails: [],
@@ -144,7 +150,7 @@ const createClass = async (db: Firestore, actor: Actor, input: ClassInput): Prom
   return ref.id
 }
 
-const CLASS_EDITABLE_FIELDS = ['name', 'campus', 'course', 'subject', 'year', 'semester', 'description', 'status'] as const
+const CLASS_EDITABLE_FIELDS = ['name', 'campus', 'course', 'subject', 'year', 'semester', 'description', 'color', 'status'] as const
 
 /**
  * Atualiza somente os campos editáveis. O formulário recebe o documento completo (com id,
@@ -154,7 +160,10 @@ const updateClass = async (db: Firestore, classId: string, input: Partial<ClassI
   const changes: Record<string, unknown> = {}
   for (const key of CLASS_EDITABLE_FIELDS) {
     const value = (input as Record<string, unknown>)[key]
-    if (value !== undefined) changes[key] = typeof value === 'string' && key !== 'status' ? value.trim() : value
+    if (value === undefined) continue
+    // Turma antiga sem cor: o documento completo chega sem o campo e nada é gravado.
+    if (key === 'color' && !isClassColorId(value)) throw new OperationError('Escolha uma das cores da lista.')
+    changes[key] = typeof value === 'string' && key !== 'status' && key !== 'color' ? value.trim() : value
   }
   await updateDoc(classRef(db, classId), { ...changes, updatedAt: serverTimestamp() })
 }
@@ -253,6 +262,7 @@ const duplicateClass = async (db: Firestore, actor: Actor, classId: string, opti
     year: source.year,
     semester: source.semester,
     description: source.description,
+    color: classColor(source.color).id,
   })
   if (options.copyMembers) {
     const members = (await listMembers(db, classId)).filter((member) => member.status === 'active')

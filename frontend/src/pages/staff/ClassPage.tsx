@@ -13,6 +13,8 @@ import {
   normalizeEmail,
   isStaffEmail,
   MAX_CLASS_EDITORS,
+  classColor,
+  hasClassColor,
   parseRoster,
   planRosterSync,
   parseSigaaText,
@@ -38,7 +40,7 @@ import {
   updateClass,
 } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
-import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Select, Spinner, Tabs, Textarea } from '../../components/ui/index.tsx'
+import { Alert, Badge, Button, Card, Checkbox, ColorDot, Empty, Field, Input, Modal, Select, Spinner, Tabs, Textarea } from '../../components/ui/index.tsx'
 import { ClassForm } from './ClassForm.tsx'
 import { phaseTone, toLocalInput, fromLocalInput, formatDateTime } from '../../utils/format.ts'
 import { CLASS_TABS, classPath, useRouteTab } from '../../utils/routes.ts'
@@ -253,7 +255,7 @@ const CyclesTab = ({ classId, classActive }: { classId: string; classActive: boo
           })}
         </ul>
       )}
-      <Modal title="Novo ciclo de avaliação" open={creating} onClose={() => setCreating(false)} footer={
+      <Modal title="Novo ciclo de avaliação" open={creating} onClose={() => setCreating(false)} busy={action.busy === 'create'} dirty={form.title.trim() !== ''} footer={
         <Button busy={action.busy === 'create'} disabled={!form.title.trim()} onClick={() => void action.run('create', async () => {
           const template = (templates.data ?? []).find((item) => item.id === form.templateId)
           const id = await createCycle(db, classId, {
@@ -285,7 +287,7 @@ const CyclesTab = ({ classId, classActive }: { classId: string; classActive: boo
           </div>
         </div>
       </Modal>
-      <Modal title="Duplicar ciclo" open={duplicating !== null} onClose={() => setDuplicating(null)} footer={
+      <Modal title="Duplicar ciclo" open={duplicating !== null} onClose={() => setDuplicating(null)} busy={action.busy === 'dup'} footer={
         <Button busy={action.busy === 'dup'} disabled={!dup.title.trim()} onClick={() => void action.run('dup', async () => {
           const id = await duplicateCycle(db, classId, duplicating!, { classId: dup.targetClassId, title: dup.title.trim(), startAt: new Date(), endAt: inDays(7), copyProjects: dup.copyProjects })
           navigate(`/servidor/turmas/${dup.targetClassId}/ciclos/${id}`)
@@ -382,7 +384,7 @@ const ClassPage = () => {
     <>
       <PageHeader
         crumbs={[{ label: 'Minhas turmas', to: '/servidor' }, { label: data.name }]}
-        title={data.name}
+        title={hasClassColor(data.color) ? <span className="flex items-center gap-3"><ColorDot hex={classColor(data.color).hex} className="size-4" />{data.name}</span> : data.name}
         subtitle={<>{[data.subject, data.course, data.campus].filter(Boolean).join(' · ')} {data.year}{data.semester ? `/${data.semester}` : ''} {data.status === 'archived' && <Badge>Arquivada</Badge>}</>}
       />
       <Tabs items={[{ id: 'cycles', label: 'Ciclos de avaliação' }, { id: 'members', label: 'Alunos' }, { id: 'settings', label: 'Dados da turma' }]} active={tab} onChange={(id) => select(id as keyof typeof CLASS_TABS)} />
@@ -418,7 +420,7 @@ const ClassPage = () => {
           </div>
         )}
       </div>
-      <Modal title="Duplicar turma" open={dupOpen} onClose={() => setDupOpen(false)} footer={
+      <Modal title="Duplicar turma" open={dupOpen} onClose={() => setDupOpen(false)} busy={action.busy === 'dup'} footer={
         <Button busy={action.busy === 'dup'} disabled={!dupForm.name.trim()} onClick={() => void action.run('dup', async () => {
           const id = await duplicateClass(db, actor, classId, { name: dupForm.name.trim(), copyMembers: dupForm.copyMembers })
           setDupOpen(false)

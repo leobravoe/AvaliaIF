@@ -1,5 +1,5 @@
-import { type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, useEffect, useId, useRef } from 'react'
-import { AlertTriangle, CheckCircle2, Info, Loader2, X } from 'lucide-react'
+import { type ButtonHTMLAttributes, type InputHTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes, useEffect, useId, useRef } from 'react'
+import { AlertTriangle, Check, CheckCircle2, Info, Loader2, X } from 'lucide-react'
 
 const cx = (...classes: Array<string | false | null | undefined>) => classes.filter(Boolean).join(' ')
 
@@ -144,16 +144,55 @@ const Tabs = ({ items, active, onChange }: { items: TabItem[]; active: string; o
   </div>
 )
 
-const Modal = ({ title, open, onClose, children, footer }: { title: string; open: boolean; onClose: () => void; children: ReactNode; footer?: ReactNode }) => {
+/** Confirmação exibida ao fechar, pelo fundo ou pelo Esc, um modal com conteúdo preenchido. */
+const DISCARD_MESSAGE = 'Descartar o que foi preenchido?'
+
+/** Verdadeiro quando o ponto está fora do retângulo do diálogo, isto é, sobre o fundo escurecido. */
+const isOutside = (dialog: HTMLDialogElement, event: MouseEvent<HTMLDialogElement>) => {
+  const box = dialog.getBoundingClientRect()
+  return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom
+}
+
+interface ModalProps {
+  title: string
+  open: boolean
+  onClose: () => void
+  children: ReactNode
+  footer?: ReactNode
+  /** Gravação em andamento: o clique no fundo e o Esc não fecham. */
+  busy?: boolean
+  /** Conteúdo digitado: o clique no fundo e o Esc pedem confirmação antes de descartar. */
+  dirty?: boolean
+}
+
+const Modal = ({ title, open, onClose, children, footer, busy, dirty }: ModalProps) => {
   const ref = useRef<HTMLDialogElement>(null)
+  // Só fecha se o clique começou e terminou no fundo: arrastar uma seleção de texto para fora não fecha.
+  const pressedOutside = useRef(false)
   useEffect(() => {
     const dialog = ref.current
     if (!dialog) return
     if (open && !dialog.open) dialog.showModal()
     if (!open && dialog.open) dialog.close()
   }, [open])
+  const dismiss = () => {
+    if (busy) return
+    if (dirty && !window.confirm(DISCARD_MESSAGE)) return
+    onClose()
+  }
+  const onBackdrop = (event: MouseEvent<HTMLDialogElement>) => event.target === event.currentTarget && isOutside(event.currentTarget, event)
   return (
-    <dialog ref={ref} onClose={onClose} className="m-auto w-[calc(100%-2rem)] max-w-xl rounded-xl p-0 shadow-xl backdrop:bg-slate-900/50">
+    <dialog
+      ref={ref}
+      onClose={onClose}
+      onCancel={(event) => { event.preventDefault(); dismiss() }}
+      onMouseDown={(event) => { pressedOutside.current = onBackdrop(event) }}
+      onClick={(event) => {
+        if (pressedOutside.current && onBackdrop(event)) dismiss()
+        pressedOutside.current = false
+      }}
+      className="m-auto w-[calc(100%-2rem)] max-w-xl rounded-xl p-0 shadow-xl backdrop:bg-slate-900/50"
+    >
       <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3">
         <h2 className="text-base font-semibold">{title}</h2>
         <button type="button" onClick={onClose} className="rounded p-1 text-slate-500 hover:bg-slate-100" aria-label="Fechar"><X className="size-5" /></button>
@@ -161,6 +200,79 @@ const Modal = ({ title, open, onClose, children, footer }: { title: string; open
       <div className="max-h-[70vh] overflow-y-auto px-5 py-4">{open && children}</div>
       {footer && <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-5 py-3">{footer}</div>}
     </dialog>
+  )
+}
+
+interface ColorOption {
+  id: string
+  label: string
+  hex: string
+}
+
+/** Luminância relativa (WCAG) de uma cor #RRGGBB, para escolher a cor do ícone sobre ela. */
+const luminance = (hex: string) => {
+  const [r, g, b] = [1, 3, 5].map((start) => {
+    const channel = parseInt(hex.slice(start, start + 2), 16) / 255
+    return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+/** Ponto colorido decorativo; o nome da cor fica no rótulo do controle que a escolhe. */
+const ColorDot = ({ hex, className }: { hex: string; className?: string }) => (
+  <span aria-hidden className={cx('inline-block size-3 shrink-0 rounded-full', className)} style={{ backgroundColor: hex }} />
+)
+
+/** Seletor de cor em grupo de opções: as setas mudam a escolha e só a escolhida recebe o Tab. */
+const ColorPicker = ({ label, options, value, onChange }: { label: string; options: readonly ColorOption[]; value: string; onChange: (id: string) => void }) => {
+  const labelId = useId()
+  const refs = useRef<Array<HTMLButtonElement | null>>([])
+  const current = Math.max(0, options.findIndex((option) => option.id === value))
+  const move = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    const steps: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }
+    const step = steps[event.key]
+    const target = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : step === undefined ? null : (index + step + options.length) % options.length
+    if (target === null) return
+    event.preventDefault()
+    onChange(options[target].id)
+    refs.current[target]?.focus()
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <span id={labelId} className="text-sm font-medium text-slate-700">{label}: <span className="font-normal text-slate-600">{options[current]?.label}</span></span>
+      <div role="radiogroup" aria-labelledby={labelId} className="-mx-1.5 flex flex-wrap">
+        {options.map((option, index) => {
+          const selected = index === current
+          const light = luminance(option.hex) > 0.4
+          return (
+            <button
+              key={option.id}
+              ref={(element) => { refs.current[index] = element }}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              aria-label={option.label}
+              title={option.label}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => onChange(option.id)}
+              onKeyDown={(event) => move(event, index)}
+              className="group grid size-11 place-items-center rounded-full"
+            >
+              <span
+                className={cx(
+                  'grid size-8 place-items-center rounded-full transition',
+                  light && 'ring-1 ring-inset ring-slate-300',
+                  selected ? 'outline-2 outline-offset-2 outline-slate-900' : 'group-hover:scale-110',
+                )}
+                style={{ backgroundColor: option.hex }}
+              >
+                {selected && <Check className={cx('size-4', light ? 'text-ink' : 'text-white')} strokeWidth={3} aria-hidden />}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
   )
 }
 
@@ -172,5 +284,5 @@ const ProgressBar = ({ value, label }: { value: number; label: string }) => (
   </div>
 )
 
-export { cx, buttonClass, Button, Card, Field, Input, Textarea, Select, Checkbox, Badge, Alert, Spinner, Empty, Stat, Tabs, Modal, ProgressBar }
-export type { Tone, TabItem }
+export { cx, buttonClass, Button, Card, Field, Input, Textarea, Select, Checkbox, Badge, Alert, Spinner, Empty, Stat, Tabs, Modal, ColorDot, ColorPicker, ProgressBar }
+export type { Tone, TabItem, ColorOption }
