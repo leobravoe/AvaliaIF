@@ -250,6 +250,46 @@ npm run test:rules
 
 O arquivo `tests/unit/exporters.test.ts` cobre a proteção do CSV; os blocos "auditoria vinculada à transição" e "moderação" de `tests/security/rules.test.ts` cobrem a auditoria.
 
+## Rodada de 02/12/2026 (segunda)
+
+**Escopo:** sem foco definido. Desde a terceira rodada, a única mudança foi a cor das turmas (campo `color` em `classes`, `validClass`, `CLASS_COLORS`) e o fechamento dos modais ao clicar fora. A rodada foi a esse código novo e, em seguida, às superfícies compartilhadas menos escaneadas (`overview` e `publicProjects`), completando a conferência campo a campo de `@` que a decisão de 01/12 exige em todo documento lido pela turma ou pelo público. Feita nos emuladores (`demo-avaliaif`), com dados fictícios. Nenhuma regra foi publicada.
+
+**Papéis:** dois servidores, um co-servidor, alunos ativos, um aluno removido (público geral), um visitante de fora e um aluno com e-mail que não existe na turma (isolamento).
+
+**Bateria base antes da rodada:** typecheck, `test:unit` (53), `test:rules` (55) e `build` verdes; `npm audit --omit=dev` sem vulnerabilidades, com `@grpc/grpc-js` 1.14.7. Depois da rodada: `test:unit` (53) e `test:rules` (56).
+
+### Mapa de ataque
+
+| Classe (OWASP API 2023 / Top 10 2021) | Onde no AvaliaIF | Resultado |
+| --- | --- | --- |
+| API3 BOPLA: atribuição em massa no campo novo | `color` da turma: id fora da paleta, tipos inesperados (null, mapa, lista, booleano) e co-servidor embutindo `status` ou `editorEmails` junto da cor | Negado (sondagem e suíte); a lista é fechada e `d.get('color','branco') in [...]` recusa não-strings |
+| API5 BFLA: função de outro papel | aluno gravando a cor da turma | Negado: só `isStaff` (dono ou co-servidor) grava a turma |
+| A01 / decisão de 01/12: e-mail de aluno em documento compartilhado | `overview` e `publicProjects` conferidos campo a campo (o ciclo e o `board` já eram) | Sem achado; teste de regressão acrescentado |
+| API1 BOLA entre turmas (e-mails distintos) | aluno só da turma B lendo ciclo, `board` e `overview` da turma A | Negado |
+| A03 Injeção / UI | modal "fecha ao clicar fora": `window.confirm` com texto constante, sem dado do usuário na mensagem | Sem achado; mudança só de interface, sem superfície de dados |
+| A06 Dependências | `npm audit --omit=dev`, `npm ls @grpc/grpc-js` | Sem vulnerabilidades; só a 1.14.7 instalada |
+
+### Achados
+
+Nenhum. O recurso de cores é guardado nas regras (lista fechada, sem confusão de tipo) e em `operations.ts` (`isClassColorId`), e os documentos compartilhados não carregam e-mail de aluno em nenhum campo estrutural.
+
+### Pistas descartadas
+
+- **Comentário com e-mail no `board` ou no resultado:** uma sonda que escreveu um e-mail dentro do texto de "pontos positivos" fez esse texto aparecer no `board` lido pela turma. Não é falha das regras: os campos `strengths` e `improvements` são texto livre do próprio aluno, exibidos literalmente e sem atribuição de autoria. Um aluno que escreve o próprio e-mail se autoidentifica; o sistema não embute identificador nem revela quem avaliou. Por isso a conferência de `@` incide sobre os campos estruturais, não sobre o texto dos comentários (como o teste do `board` já fazia).
+- **Cor como vetor de burla:** a paleta fechada e a recusa de tipos não-string tornam o campo `color` inócuo; o co-servidor não consegue, com a cor, mexer em `status` nem em `editorEmails`.
+
+### Lacunas residuais
+
+Sem lacunas novas. As anteriores continuam em "Acompanhamento das lacunas".
+
+### Como reproduzir
+
+```powershell
+npm run test:rules
+```
+
+O bloco "turmas e matrículas" cobre a cor da turma; no bloco "identificadores no documento do ciclo", o teste "panorama e cópia pública dos projetos... não contêm e-mail de aluno" cobre `overview` e `publicProjects`.
+
 ## Acompanhamento das lacunas
 
 Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualize a linha e registre no ROADMAP.

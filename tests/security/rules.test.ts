@@ -716,6 +716,33 @@ describe('identificadores no documento do ciclo', () => {
     expect((await getCycle(staff.db, classId, cycleId)).lastWaiver).toBe(waived.waiverAuditId)
   })
 
+  // A decisão de 01/12 veda e-mail de aluno em todo documento lido pela turma ou pelo público:
+  // ciclo, publicProjects, board e overview. O ciclo já é conferido acima; o board, no bloco
+  // "resultados abertos à turma". Aqui ficam o panorama (overview) e a cópia pública dos projetos.
+  it('panorama e cópia pública dos projetos, lidos pela turma e pelo público, não contêm e-mail de aluno', async () => {
+    const { classId, cycleId } = await seedClass(staff, {
+      settings: { publicVoting: true, resultsVisibility: 'open', minEvaluationsForDisclosure: 1, requireAllEvaluations: false },
+    })
+    for (const n of [1, 2]) await submitAll(n, classId, cycleId)
+    await closeCycle(staff.db, staff, classId, cycleId)
+    const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+
+    // Panorama (overview): não tem campos de comentário; só títulos, equipes e médias.
+    const member = student(5)
+    const view = await loadPublishedResults(member.db, member, classId, cycleId, publicationId)
+    expect(view.overview).not.toBeNull()
+    expect(view.overview!.projects).toHaveLength(5)
+    expect(JSON.stringify(view.overview)).not.toContain('@')
+
+    // Cópia pública dos projetos, lida por qualquer aluno IFSC de fora da turma.
+    const visitor = person(env, 'fora3', 'visitante3@aluno.ifsc.edu.br')
+    const pub = await loadPublicCycle(visitor.db, visitor, classId, cycleId)
+    expect(pub.member).toBe(false)
+    if (pub.member) return
+    expect(pub.projects).toHaveLength(5)
+    expect(JSON.stringify(pub.projects)).not.toContain('@')
+  })
+
   it('o aluno não aponta o envio para outro projeto nem o servidor forja a dispensa de outra atribuição', async () => {
     const { classId, cycleId } = await seedClass(staff)
     const s = student(7)

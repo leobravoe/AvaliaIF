@@ -196,6 +196,14 @@ Regras publicadas em 02/12/2026, antes do merge, porque o front-end passa a envi
 
 Próxima pendência: homologar o ciclo completo com contas reais.
 
+## Quarta rodada de pentest (02/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Rodada registrada em [SEGURANCA](SEGURANCA.md), sem achados. Foco no que mudou desde a terceira rodada (cor das turmas e modais) e nas superfícies compartilhadas menos escaneadas. Teste de regressão novo que estende a conferência de `@` da decisão de 01/12 ao panorama (`overview`) e à cópia pública dos projetos (`publicProjects`), além do ciclo e do `board` já cobertos | Sondagens nos emuladores: vetores de burla do campo `color` (id fora da paleta, tipos inesperados, co-servidor embutindo `status`/`editorEmails`), e-mail de aluno em `overview`/`publicProjects` e isolamento entre turmas com e-mails distintos, todos negados ou limpos. A pista do e-mail dentro de comentário de texto livre foi descartada. `test:rules` (56), `test:unit` (53), typecheck, build e `npm audit --omit=dev` (0) verdes |
+
+Próxima pendência: homologar o ciclo completo com contas reais.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
