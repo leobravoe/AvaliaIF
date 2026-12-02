@@ -2,6 +2,8 @@
 
 Registro dos testes de intrusão do AvaliaIF: o que foi testado, o que foi encontrado, como foi corrigido e o que continua em aberto. Cada achado tem um teste em `tests/security` ou `tests/unit` que falhava antes da correção e passa depois.
 
+Para uma nova rodada, use o prompt em [prompts/PENTEST](prompts/PENTEST.md) (no Claude Code: `/pentest [foco]`).
+
 ## Rodada de 01/12/2026
 
 **Escopo:** `firestore.rules`, operações do front-end (`frontend/src/services/operations.ts`), exportações, rotas, workflows do GitHub Actions e dependências. Os testes rodaram só nos emuladores (`demo-avaliaif`), com dados fictícios. O projeto de produção não foi acessado e nenhuma regra foi publicada.
