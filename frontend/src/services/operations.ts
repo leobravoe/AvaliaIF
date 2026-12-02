@@ -1043,12 +1043,30 @@ const listModeration = async (db: Firestore, classId: string, cycleId: string) =
   return Object.fromEntries(snapshot.docs.map((item) => [item.id, item.data() as ModerationDoc<Timestamp>]))
 }
 
+/** Texto do histórico: o que ficou oculto e o motivo informado. */
+const moderationSummary = (input: { hideStrengths: boolean; hideImprovements: boolean; reason: string }) => {
+  const state = input.hideStrengths && input.hideImprovements ? 'Pontos positivos e sugestões de melhoria ocultos'
+    : input.hideStrengths ? 'Pontos positivos ocultos'
+      : input.hideImprovements ? 'Sugestões de melhoria ocultas'
+        : 'Comentários visíveis'
+  return input.reason.trim() ? `${state}. Motivo: ${input.reason.trim()}` : `${state}.`
+}
+
+/**
+ * Moderação de comentários. O documento guarda o estado atual, e cada mudança deixa um registro
+ * no histórico de auditoria na mesma escrita (as regras exigem o vínculo nos dois sentidos).
+ */
 const moderateEvaluation = async (db: Firestore, actor: Actor, classId: string, cycleId: string, evaluationId: string, input: { hideStrengths: boolean; hideImprovements: boolean; reason: string }) => {
-  await setDoc(doc(db, 'classes', classId, 'cycles', cycleId, 'moderation', evaluationId), {
+  const audit = auditRef(db, classId)
+  const batch = writeBatch(db)
+  batch.set(audit, auditData(actor, 'evaluation.moderate', cycleId, evaluationId, moderationSummary(input)))
+  batch.set(doc(db, 'classes', classId, 'cycles', cycleId, 'moderation', evaluationId), {
     ...input,
     moderatedBy: actor.uid,
+    auditId: audit.id,
     updatedAt: serverTimestamp(),
   })
+  await batch.commit()
 }
 
 const listStaffGrades = async (db: Firestore, classId: string, cycleId: string) => {

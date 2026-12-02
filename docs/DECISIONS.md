@@ -133,3 +133,7 @@ Complementa a decisão "Integridade só com regras do Firestore". Além de cada 
 ## 01/12/2026 — Dependências transitivas corrigidas por override e actions por SHA
 
 Quando uma dependência transitiva vulnerável estiver presa por um pacote direto e a correção sugerida rebaixar esse pacote, usar `overrides` no `package.json` da raiz com a versão corrigida, desde que a bateria completa passe. O primeiro caso é `@grpc/grpc-js` 1.14.7 sob `@firebase/firestore`. Consequência: revisar e retirar o override a cada atualização do `firebase`. As actions dos workflows ficam fixadas por SHA, com a tag em comentário; para atualizar, troque o SHA pelo da nova tag e confira o CI.
+
+## 01/12/2026 — Moderação auditada
+
+Substitui a retirada de `evaluation.moderate` da decisão "Auditoria só junto da operação registrada". A moderação de comentários decide o que os alunos leem nas publicações, por isso entra no histórico (RN31). Cada moderação grava um registro `evaluation.moderate`, com a avaliação em `target` e o novo estado e o motivo em `reason`. O documento `moderation/{evalId}` guarda o estado atual e o `auditId` do registro. Consequência: moderações antigas, sem `auditId`, continuam válidas para leitura, mas qualquer mudança nelas passa a gerar registro.

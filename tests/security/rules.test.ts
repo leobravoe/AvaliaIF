@@ -959,6 +959,35 @@ describe('apuração e publicação', () => {
     expect(original.data()!.feedback.strengths).toBe('Bom trabalho')
   })
 
+  it('cada moderação fica no histórico; moderação sem auditoria ou com auditoria de outra avaliação é recusada', async () => {
+    const { classId, cycleId } = await completeCycle()
+    const target = assignmentIdFor('p1', studentEmail(7))
+    const other = assignmentIdFor('p2', studentEmail(1))
+    const moderationRef = (id: string) => doc(staff.db, 'classes', classId, 'cycles', cycleId, 'moderation', id)
+    // Gravação direta, como antes: sem registro no histórico.
+    await assertFails(setDoc(moderationRef(target), { hideStrengths: true, hideImprovements: false, reason: 'Ofensivo', moderatedBy: staff.uid, updatedAt: serverTimestamp() }))
+    // Auditoria de uma avaliação usada para moderar outra.
+    const audit = doc(collection(staff.db, 'classes', classId, 'auditLogs'))
+    const forged = writeBatch(staff.db)
+    forged.set(audit, { action: 'evaluation.moderate', cycleId, target: other, reason: 'Ofensivo', actorUid: staff.uid, actorEmail: staff.email, at: serverTimestamp() })
+    forged.set(moderationRef(target), { hideStrengths: true, hideImprovements: false, reason: 'Ofensivo', moderatedBy: staff.uid, auditId: audit.id, updatedAt: serverTimestamp() })
+    await assertFails(forged.commit())
+
+    await moderateEvaluation(staff.db, staff, classId, cycleId, target, { hideStrengths: true, hideImprovements: false, reason: 'Ofensivo' })
+    await moderateEvaluation(staff.db, staff, classId, cycleId, target, { hideStrengths: false, hideImprovements: false, reason: 'Revisto com a turma' })
+    const history = (await listAuditLogs(staff.db, classId, cycleId)).filter((item) => item.action === 'evaluation.moderate')
+    expect(history).toHaveLength(2)
+    expect(history.every((item) => item.target === target)).toBe(true)
+    expect(history.map((item) => item.reason).sort()).toEqual([
+      'Comentários visíveis. Motivo: Revisto com a turma',
+      'Pontos positivos ocultos. Motivo: Ofensivo',
+    ])
+    expect((await getDoc(moderationRef(target))).data()).toMatchObject({ hideStrengths: false, reason: 'Revisto com a turma', auditId: expect.any(String) })
+    // Aluno e servidor de outra turma não moderam.
+    await assertFails(moderateEvaluation(student(1).db, student(1), classId, cycleId, target, { hideStrengths: true, hideImprovements: true, reason: '' }))
+    await assertFails(moderateEvaluation(otherStaff.db, otherStaff, classId, cycleId, target, { hideStrengths: true, hideImprovements: true, reason: '' }))
+  })
+
   it('revogação e republicação preservam versões e trocam a visível de uma vez', async () => {
     const { classId, cycleId } = await completeCycle()
     const first = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })

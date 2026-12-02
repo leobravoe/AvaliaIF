@@ -34,6 +34,7 @@ const actionLabels: Record<string, string> = {
   'cycle.edit': 'Avaliações pausadas para edição',
   'cycle.visibility': 'Visibilidade dos resultados alterada',
   'assignment.waive': 'Dispensa registrada',
+  'evaluation.moderate': 'Comentário moderado',
 }
 
 const visibilityNames: Record<string, string> = { private: 'privado', comparative: 'comparativo', shared: 'compartilhado', open: 'aberto à turma' }
