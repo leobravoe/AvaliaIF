@@ -129,3 +129,7 @@ As regras do Firestore liberam documentos inteiros, não campos. Todo documento 
 ## 01/12/2026 — Auditoria só junto da operação registrada
 
 Complementa a decisão "Integridade só com regras do Firestore". Além de cada transição exigir um registro novo, cada registro de `auditLogs` exige que o ciclo aponte para ele na mesma escrita: `lastAuditId` nas transições e `lastWaiver` nas dispensas. Motivo: o histórico deve refletir operações reais (RN31), e não aceitar registros avulsos ([SEG-02](SEGURANCA.md#seg-02)). Consequência: uma nova ação auditada precisa de um campo no ciclo (ou em outro documento verificado pela regra) que aponte para o registro. A ação `evaluation.moderate` foi retirada até a moderação ganhar uma transição própria.
+
+## 01/12/2026 — Dependências transitivas corrigidas por override e actions por SHA
+
+Quando uma dependência transitiva vulnerável estiver presa por um pacote direto e a correção sugerida rebaixar esse pacote, usar `overrides` no `package.json` da raiz com a versão corrigida, desde que a bateria completa passe. O primeiro caso é `@grpc/grpc-js` 1.14.7 sob `@firebase/firestore`. Consequência: revisar e retirar o override a cada atualização do `firebase`. As actions dos workflows ficam fixadas por SHA, com a tag em comentário; para atualizar, troque o SHA pelo da nova tag e confira o CI.
