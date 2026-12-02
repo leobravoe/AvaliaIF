@@ -37,6 +37,7 @@ import {
   saveEvaluation,
   updateCycleConfig,
   waiveAssignment,
+  clearCycleIdentifiers,
   moderateEvaluation,
   ensureProfile,
   importProjects,
@@ -89,7 +90,7 @@ const rawSubmit = (s: Person, classId: string, cycleId: string, id: string, revi
     createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
   })
   batch.update(doc(s.db, 'classes', classId, 'cycles', cycleId), {
-    'counters.submitted': increment(1), lastSubmission: id, lastSubmissionAt: serverTimestamp(),
+    'counters.submitted': increment(1), lastSubmission: id.split('__')[0], lastSubmissionAt: serverTimestamp(),
   })
   return batch.commit()
 }
@@ -302,7 +303,7 @@ describe('abertura do ciclo e atribuições', () => {
     await assertFails(updateDoc(cycleRef, { 'counters.submitted': 5 }))
     await assertFails(updateDoc(cycleRef, { 'counters.expected': 1 }))
     await assertFails(updateDoc(cycleRef, { status: 'closed' }))
-    await assertFails(updateDoc(cycleRef, { 'counters.submitted': 1, lastSubmission: own, lastSubmissionAt: serverTimestamp() }))
+    await assertFails(updateDoc(cycleRef, { 'counters.submitted': 1, lastSubmission: 'p1', lastSubmissionAt: serverTimestamp() }))
     // Reenvio contado duas vezes é recusado.
     await saveEvaluation(s.db, s, classId, cycleId, own, { scores: fullScores(), feedback, submit: true })
     await assertFails(rawSubmit(s, classId, cycleId, own, 2))
@@ -645,6 +646,82 @@ describe('votação do público geral', () => {
     expect(result.byAudience!.public!.statistics!.average).toBeCloseTo(10, 10)
     expect(JSON.stringify(result)).not.toMatch(/visitante|evaluator|pub__/)
     await assertFails(getDocs(collection(visitors[0]!.db, 'classes', classId, 'cycles', cycleId, 'publications', publicationId, 'results')))
+  })
+})
+
+describe('identificadores no documento do ciclo', () => {
+  // SEG-01: o ciclo é lido por toda a turma e, com votação aberta, por qualquer aluno IFSC.
+  // Nenhum campo dele pode carregar e-mail de aluno (atribuição de quem avaliou ou foi dispensado).
+  it('envio e dispensa não deixam e-mails de alunos no ciclo lido por colegas e pelo público geral', async () => {
+    const { classId, cycleId } = await seedClass(staff, { settings: { publicVoting: true } })
+    const victim = student(7)
+    const [first] = await listMyAssignments(victim.db, victim, classId, cycleId)
+    await saveEvaluation(victim.db, victim, classId, cycleId, first!.id, { scores: fullScores(9), feedback, submit: true })
+    const absent = student(13)
+    const [pending] = await listMyAssignments(absent.db, absent, classId, cycleId)
+    await waiveAssignment(staff.db, staff, classId, cycleId, pending!.id, 'Ausência justificada')
+
+    const visitor = person(env, 'fora1', 'visitante@aluno.ifsc.edu.br')
+    for (const reader of [visitor, student(1)]) {
+      const cycle = (await assertSucceeds(getDoc(doc(reader.db, 'classes', classId, 'cycles', cycleId)))).data()!
+      expect(JSON.stringify(cycle)).not.toContain('@')
+      expect(cycle.counters).toEqual({ expected: 120, submitted: 1, waived: 1 })
+    }
+    // A dispensa continua rastreável pelo servidor, na atribuição e na auditoria.
+    const waived = (await listAssignments(staff.db, classId, cycleId)).find((item) => item.id === pending!.id)!
+    expect(waived.status).toBe('waived')
+    expect((await getCycle(staff.db, classId, cycleId)).lastWaiver).toBe(waived.waiverAuditId)
+  })
+
+  it('o aluno não aponta o envio para outro projeto nem o servidor forja a dispensa de outra atribuição', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const s = student(7)
+    const own = assignmentIdFor('p1', studentEmail(7))
+    const batch = writeBatch(s.db)
+    batch.set(doc(s.db, 'classes', classId, 'cycles', cycleId, 'evaluations', own), {
+      assignmentId: own, projectId: 'p1', evaluatorEmail: s.email, evaluatorUid: s.uid, status: 'submitted',
+      scores: fullScores(9), feedback, criteriaVersion: 1, revision: 1, submittedAt: serverTimestamp(),
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    })
+    batch.update(doc(s.db, 'classes', classId, 'cycles', cycleId), { 'counters.submitted': increment(1), lastSubmission: 'p3', lastSubmissionAt: serverTimestamp() })
+    await assertFails(batch.commit())
+
+    // Auditoria de uma atribuição, dispensa gravada em outra.
+    const target = assignmentIdFor('p2', studentEmail(13))
+    const other = assignmentIdFor('p3', studentEmail(13))
+    const audit = doc(collection(staff.db, 'classes', classId, 'auditLogs'))
+    const forged = writeBatch(staff.db)
+    forged.set(audit, { action: 'assignment.waive', cycleId, target, reason: 'Ausência justificada', actorUid: staff.uid, actorEmail: staff.email, at: serverTimestamp() })
+    forged.update(doc(staff.db, 'classes', classId, 'cycles', cycleId, 'assignments', other), {
+      status: 'waived', waiverReason: 'Ausência justificada', waivedBy: staff.uid, waivedAt: serverTimestamp(), waiverAuditId: audit.id,
+    })
+    forged.update(doc(staff.db, 'classes', classId, 'cycles', cycleId), { 'counters.waived': increment(1), lastWaiver: audit.id, updatedAt: serverTimestamp() })
+    await assertFails(forged.commit())
+    expect((await getCycle(staff.db, classId, cycleId)).counters).toEqual({ expected: 120, submitted: 0, waived: 0 })
+  })
+
+  it('ciclos antigos com e-mail são limpos pelo servidor ao abrir o ciclo; o aluno não limpa nem escolhe o valor', async () => {
+    const { classId, cycleId } = await seedClass(staff, { settings: { publicVoting: true } })
+    await env.withSecurityRulesDisabled(async (context) => {
+      await updateDoc(doc(context.firestore(), 'classes', classId, 'cycles', cycleId), {
+        lastSubmission: assignmentIdFor('p1', studentEmail(7)),
+        lastWaiver: assignmentIdFor('p2', studentEmail(13)),
+      })
+    })
+    const s = student(1)
+    const cycleRef = (who: Person) => doc(who.db, 'classes', classId, 'cycles', cycleId)
+    await assertFails(updateDoc(cycleRef(s), { lastSubmission: null, lastWaiver: null }))
+    await assertFails(updateDoc(cycleRef(staff), { lastSubmission: 'p4', updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(cycleRef(staff), { lastSubmission: null, 'counters.waived': 3, updatedAt: serverTimestamp() }))
+    expect(await clearCycleIdentifiers(staff.db, classId, cycleId)).toBe(true)
+    expect(await clearCycleIdentifiers(staff.db, classId, cycleId)).toBe(false)
+    const visitor = person(env, 'fora1', 'visitante@aluno.ifsc.edu.br')
+    const cycle = (await getDoc(cycleRef(visitor))).data()!
+    expect(cycle.lastSubmission).toBeNull()
+    expect(cycle.lastWaiver).toBeNull()
+    // O fluxo normal segue funcionando depois da limpeza.
+    await submitAll(7, classId, cycleId)
+    expect((await getCycle(staff.db, classId, cycleId)).counters.submitted).toBe(4)
   })
 })
 

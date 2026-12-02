@@ -319,6 +319,24 @@ const getCycle = async (db: Firestore, classId: string, cycleId: string) => {
   return { ...(snapshot.data() as CycleDoc<Timestamp>), id: snapshot.id }
 }
 
+/**
+ * Ciclos gravados antes da correção SEG-01 guardam em `lastSubmission`/`lastWaiver` o id de uma
+ * atribuição, que contém o e-mail do aluno e é lido pela turma e pelo público geral. O servidor
+ * apaga esses valores; as regras só aceitam trocá-los por null. Recebe o ciclo já lido, quando
+ * houver, para não repetir a leitura. Devolve se houve limpeza.
+ */
+const clearCycleIdentifiers = async (db: Firestore, classId: string, cycleId: string, loaded?: Pick<CycleDoc, 'lastSubmission' | 'lastWaiver'>) => {
+  const cycle = loaded ?? await getCycle(db, classId, cycleId)
+  const legacy = (value: string | null) => value !== null && value.includes('@')
+  if (!legacy(cycle.lastSubmission) && !legacy(cycle.lastWaiver)) return false
+  await updateDoc(cycleRef(db, classId, cycleId), {
+    ...(legacy(cycle.lastSubmission) ? { lastSubmission: null } : {}),
+    ...(legacy(cycle.lastWaiver) ? { lastWaiver: null } : {}),
+    updatedAt: serverTimestamp(),
+  })
+  return true
+}
+
 const listCycles = async (db: Firestore, classId: string, asStudent: boolean) => {
   const base = collection(db, 'classes', classId, 'cycles')
   const snapshot = await getDocs(asStudent ? query(base, where('status', 'in', [...STUDENT_VISIBLE_CYCLE_STATUSES])) : base)
@@ -803,7 +821,7 @@ const waiveAssignment = async (db: Firestore, actor: Actor, classId: string, cyc
     })
     transaction.update(cycleRef(db, classId, cycleId), {
       'counters.waived': increment(1),
-      lastWaiver: assignmentId,
+      lastWaiver: audit.id,
       updatedAt: serverTimestamp(),
     })
   })
@@ -896,7 +914,7 @@ const saveEvaluation = async (db: Firestore, actor: Actor, classId: string, cycl
   batch.set(evaluation, payload(cycle, previous))
   batch.update(cycleRef(db, classId, cycleId), {
     'counters.submitted': increment(firstSubmission ? 1 : 0),
-    lastSubmission: assignmentId,
+    lastSubmission: assignmentData.projectId,
     lastSubmissionAt: serverTimestamp(),
   })
   await batch.commit()
@@ -1230,6 +1248,7 @@ export {
   createCycle,
   updateCycleConfig,
   getCycle,
+  clearCycleIdentifiers,
   listCycles,
   listProjects,
   saveProject,

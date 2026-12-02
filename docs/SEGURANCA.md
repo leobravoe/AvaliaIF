@@ -1,0 +1,102 @@
+# Segurança
+
+Registro dos testes de intrusão do AvaliaIF: o que foi testado, o que foi encontrado, como foi corrigido e o que continua em aberto. Cada achado tem um teste em `tests/security` ou `tests/unit` que falhava antes da correção e passa depois.
+
+## Rodada de 01/12/2026
+
+**Escopo:** `firestore.rules`, operações do front-end (`frontend/src/services/operations.ts`), exportações, rotas, workflows do GitHub Actions e dependências. Os testes rodaram só nos emuladores (`demo-avaliaif`), com dados fictícios. O projeto de produção não foi acessado e nenhuma regra foi publicada.
+
+**Papéis usados nas sondagens:** dois servidores com turmas distintas; um co-servidor (`editorEmails`); alunos ativos; um aluno removido da turma; um aluno IFSC de fora da turma (público geral).
+
+**Bateria base antes da rodada:** `npm run typecheck`, `npm run test:unit` (46), `npm run test:rules` (47) e `npm run build`, todos verdes. `test:rules` exige Java 21 ou superior.
+
+### Mapa de ataque
+
+| Classe (OWASP API 2023 / Top 10 2021) | Onde no AvaliaIF | Resultado |
+| --- | --- | --- |
+| API1 BOLA: acesso por id direto | turmas, ciclos, publicações e painel de outro servidor; avaliação de colega pelo id | Negado (sondagem e suíte existente) |
+| API3 BOPLA: exposição de propriedade | campos do documento do ciclo lidos pela turma e pelo público geral | **SEG-01, corrigido** |
+| API3 BOPLA: atribuição em massa | `hasOnly` e `affectedKeys` em turma, ciclo, avaliação, voto público, moderação e publicação | Coberto: campos extras recusados |
+| API5 BFLA: função de outro papel | co-servidor alterando `editorEmails` ou arquivando a turma; aluno mudando estado, contadores e atribuições | Negado |
+| Consulta (`list`) contra leitura por id (`get`) | `members` por grupo de coleção com e-mail de outro aluno; listagem de membros, auditoria, notas docentes e participantes | Negado |
+| A07 Falhas de identificação | domínio externo ou semelhante, e-mail não verificado, outro provedor, maiúsculas | Coberto pela suíte; o regex só aceita ASCII minúsculo após `lower()` |
+| Corrida entre envio e encerramento | contador do ciclo e `increment` | Coberto pela suíte de concorrência |
+| Forjamento de auditoria | `auditedNow` com id novo, ação e ciclo esperados | Coberto; novos testes para a dispensa |
+| API4 Consumo de recursos | um documento por atribuição e por voto público; limites de tamanho em textos e listas | Sem achado |
+| A03 Injeção (XSS) | links e imagem do projeto renderizados pelo React 19, que bloqueia URLs `javascript:` | Sem achado; os URLs são gravados só pelo servidor |
+| A03 Injeção de fórmula | `exportCsv` prefixa `'` em `= + - @`, tabulação e retorno; o XLSX grava texto como texto | Sem achado |
+| Redirecionamento aberto | retorno após o login vem do estado interno do roteador, não da URL | Sem achado |
+| A06 Componentes vulneráveis | `npm audit --omit=dev`: `@grpc/grpc-js` dentro de `@firebase/firestore` | Não explorável no navegador; ver lacunas |
+| A08 Integridade de CI | workflows com `permissions` mínimas, sem `pull_request_target`, sem segredos (só variáveis públicas `VITE_FIREBASE_*`) | Sem achado; ver lacunas |
+
+### SEG-01
+
+**E-mails de alunos expostos no documento do ciclo**
+
+| | |
+| --- | --- |
+| Severidade | Média |
+| CWE / OWASP | CWE-359 (exposição de informação pessoal privada), CWE-200; API3:2023 Broken Object Property Level Authorization |
+| Afetados | `firestore.rules` (`studentSubmission`, `writable`, ramo de dispensa de `staffEdit`, `validWaiver`); `operations.ts` (`saveEvaluation`, `waiveAssignment`) |
+| Teste | `tests/security/rules.test.ts`, bloco "identificadores no documento do ciclo" |
+
+**Causa raiz.** O documento do ciclo guardava em `lastSubmission` o id da avaliação enviada e em `lastWaiver` o id da atribuição dispensada. Os dois ids têm a forma `projeto__e-mail`. As regras liberam o ciclo inteiro para todos os alunos ativos da turma e, quando `settings.publicVoting` está ligado, para qualquer aluno `@aluno.ifsc.edu.br`. As regras do Firestore não filtram campos. Por isso o documento entregava o e-mail de quem acabou de avaliar cada projeto e de quem foi dispensado, embora `assignments` restrinja cada atribuição ao próprio aluno.
+
+**Exploração.** Um visitante abre o link de votação pública e escuta o documento do ciclo com `onSnapshot`. A cada envio, ele recebe o par projeto–avaliador e o horário. Ao fim do ciclo, ele terá montado a matriz de quem avaliou quem e a lista de dispensados (ausências e desistências). Um colega da turma obtém o mesmo sem votação pública.
+
+**Evidência de vazamento (antes).** Cenário com marcador: o aluno 07 envia uma avaliação, e o servidor dispensa o aluno 13. O visitante e o aluno 01 leem o ciclo:
+
+```text
+visitante lê ciclo  LEU {"lastSubmission":"p1__aluno07@aluno.ifsc.edu.br","lastWaiver":"p1__aluno13@aluno.ifsc.edu.br"}
+colega lê ciclo     LEU {"lastSubmission":"p1__aluno07@aluno.ifsc.edu.br","lastWaiver":"p1__aluno13@aluno.ifsc.edu.br"}
+servidor B lê ciclo NEGADO
+```
+
+O teste novo falhou nas regras antigas com `expected '{…"lastSubmission":"p1__aluno07@aluno.ifsc.edu.br"…}' not to contain '@'`.
+
+**Correção.**
+
+- `lastSubmission` guarda só o id do projeto. As regras reconstroem o id da avaliação com o e-mail do próprio token (`projeto + '__' + myEmail()`). Assim o aluno continua sem poder apontar para a avaliação de outro, e um valor com `@` é recusado.
+- `lastWaiver` guarda o id da auditoria da dispensa, que só o servidor lê. A regra do ciclo encontra a atribuição pelo `target` da auditoria e exige que `waiverAuditId` da atribuição seja a mesma auditoria. A regra da atribuição exige `lastWaiver == waiverAuditId`.
+- Ciclos antigos: as regras aceitam uma transição do servidor que só troca `lastSubmission` e `lastWaiver` por `null`. A página do ciclo do servidor chama `clearCycleIdentifiers` ao abrir, reaproveitando o ciclo já lido, e só grava quando encontra `@`.
+
+**Evidência de não vazamento (depois).** O visitante e o colega leem o ciclo sem nenhum `@`, com os contadores corretos (`submitted: 1`, `waived: 1`). O servidor continua rastreando a dispensa pela atribuição e pela auditoria. Também ficaram recusados:
+
+- o envio que aponta `lastSubmission` para outro projeto;
+- a dispensa cuja auditoria aponta para outra atribuição;
+- a limpeza feita por aluno;
+- a troca, pelo servidor, por um valor diferente de `null` ou junto com os contadores.
+
+No navegador, com os emuladores, um ciclo semeado recebeu valores antigos com e-mail. Ao abrir a página do ciclo como servidor, os dois campos viraram `null`, os contadores ficaram intactos (115 de 120) e o console não mostrou erros.
+
+**Resíduo aceito.** `lastSubmission` ainda revela o projeto avaliado por último e o horário. O contador já revelava o ritmo de envios, e o projeto sozinho não identifica o avaliador. Ainda assim, um membro da equipe que observe o ciclo em tempo real e saiba quem está avaliando naquele instante pode correlacionar.
+
+### Pistas descartadas
+
+- **Aluno de outra turma lendo o painel:** nas sondagens, as duas turmas fictícias usavam os mesmos 30 e-mails. O "aluno de B" que leu o painel de A também era membro ativo de A. Não é falha.
+- **Ordem dos comentários publicados:** a avaliação tem id `projeto__e-mail`, mas `buildPublication` ordena os comentários alfabeticamente antes de gravar. A ordem não revela o avaliador.
+- **Estatísticas abaixo do mínimo de divulgação:** com `withheld`, a distribuição e os comentários são retidos, mas média e médias por critério continuam publicadas. Com uma única avaliação num recorte, elas coincidem com as notas dessa pessoa. É o comportamento documentado em DECISIONS, sem identificação do avaliador. Fica registrado como ponto de atenção, não como achado.
+
+### Lacunas residuais
+
+Itens que as regras e o repositório não cobrem, ou que exigem o console:
+
+- **Console do Firebase e do Google Cloud** (conferência manual):
+  - domínios autorizados do Authentication (só `leobravoe.github.io` e `localhost`);
+  - restrição da API key Web aos referenciadores `https://leobravoe.github.io/*` e às APIs Identity Toolkit, Token Service e Firestore;
+  - provedores ativos (só Google);
+  - App Check. A integração com reCAPTCHA no Spark exige avaliação própria e não entrou nesta rodada.
+- **Domínio do Google Workspace:** as regras confiam em `email_verified` e no provedor `google.com`. O token do Firebase não traz o claim `hd`. Uma conta Google pessoal criada com endereço `@ifsc.edu.br` só passa se o endereço tiver sido verificado, o que exige acesso à caixa de correio.
+- **Limite de requisições:** sem servidor próprio, não há limite de taxa por usuário além das cotas do Spark. Um aluno ativo pode reenviar a própria avaliação repetidamente, se o ciclo permitir edição, e consumir cota de escrita.
+- **Política de conteúdo (CSP):** o GitHub Pages não permite cabeçalhos. Uma CSP por `<meta>` precisaria liberar os scripts e o iframe do login do Google. Ela não foi adotada porque o login real não pode ser validado nos emuladores. Recomenda-se testá-la na homologação com contas reais.
+- **Dependências:** `npm audit --omit=dev` aponta `@grpc/grpc-js` ≤ 1.13.5 (GHSA-m9gg-hp2v-232j, GHSA-f596-whhp-79r4) dentro de `@firebase/firestore`. O pacote só é usado pelo SDK no Node (testes); o bundle do navegador usa WebChannel. A correção sugerida rebaixaria o `firebase` para 9.x, por isso foi mantida a versão atual.
+- **Actions por tag:** `actions/setup-node`, `setup-java`, `configure-pages`, `upload-pages-artifact` e `deploy-pages` estão fixadas por versão maior, não por SHA.
+- **Regras publicadas:** a correção só vale em produção depois de `npx firebase deploy --only firestore`, feito pelo responsável.
+
+### Como reproduzir
+
+```powershell
+npm run test:rules
+```
+
+O bloco "identificadores no documento do ciclo" contém os três cenários do SEG-01.

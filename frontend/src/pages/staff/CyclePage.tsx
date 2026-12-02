@@ -3,7 +3,7 @@ import { Navigate, useParams } from 'react-router-dom'
 import { PHASE_LABELS, derivePhase, pendingCount } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useAsync } from '../../hooks/useAsync.ts'
-import { getClass, getCycle, listMembers, listProjects } from '../../services/operations.ts'
+import { clearCycleIdentifiers, getClass, getCycle, listMembers, listProjects } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
 import { Alert, Badge, Spinner, Stat, Tabs } from '../../components/ui/index.tsx'
 import { formatDateTime, formatPercent, phaseTone } from '../../utils/format.ts'
@@ -29,6 +29,8 @@ const CyclePage = () => {
       listProjects(db, classId, cycleId),
       listMembers(db, classId),
     ])
+    // Ciclos antigos podem guardar e-mails de alunos em campos lidos pela turma (SEG-01).
+    await clearCycleIdentifiers(db, classId, cycleId, cycle).catch(() => false)
     return { turma, cycle, projects, members }
   }, [classId, cycleId])
   const { tab, invalid, pathOf, select } = useRouteTab(CYCLE_TABS, 'config', cyclePath(classId, cycleId))

@@ -137,6 +137,14 @@ Ajuste: os vídeos saíram da aba do servidor e foram para a página do ciclo do
 | Rotas sem `#`, abas da turma, do ciclo e dos resultados do aluno no caminho, filtros na query string, Visão do aluno guardada no navegador, volta ao mesmo endereço (com filtros) após o login, links e QR Codes antigos convertidos, 404.html para o GitHub Pages | No navegador, com emuladores: F5 em aba e com filtro, Voltar/Avançar entre abas, aba inexistente redirecionada, link com `#/` convertido, login devolvendo `…/resultados?categoria=Sistemas`. Build servido como no GitHub Pages: caminho profundo (status 404) abre o app, e o QR Code antigo vai à votação após o login |
 
 
+## Teste de intrusão: e-mails no documento do ciclo (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Rodada de pentest registrada em [SEGURANCA](SEGURANCA.md). Achado SEG-01 (média): `lastSubmission` e `lastWaiver` do ciclo guardavam ids `projeto__e-mail`, lidos por toda a turma e, com votação aberta, por qualquer aluno IFSC. Agora guardam o projeto e o id da auditoria; as regras reconstroem o id da avaliação com o e-mail do token. O servidor limpa ciclos antigos ao abrir a página do ciclo | Teste com marcador falhando nas regras antigas e passando nas novas; regras nos emuladores (50 testes), unitários, typecheck e build. Sondagens com dois servidores, co-servidor, aluno removido e visitante: 13 acessos negados como esperado. No navegador, com emuladores: ciclo com valores antigos limpo ao abrir, contadores intactos |
+
+Próxima pendência: publicar as regras (`npx firebase deploy --only firestore`) e conferir no console os itens listados em "Lacunas residuais" de SEGURANCA.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

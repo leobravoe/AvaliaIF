@@ -53,8 +53,9 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 
 O aluno grava a avaliação e, no mesmo lote, atualiza o ciclo com `counters.submitted: increment(n)`, `lastSubmission` e `lastSubmissionAt`. As regras cruzam os dois documentos:
 
-- A avaliação enviada exige que o ciclo, depois da escrita, aponte para ela com `lastSubmissionAt == request.time`.
-- O ciclo só aceita o incremento quando a avaliação apontada foi gravada na mesma requisição pelo mesmo aluno. O incremento deve ser 1 no primeiro envio e 0 nos reenvios.
+- A avaliação enviada exige que o ciclo, depois da escrita, aponte para o projeto dela com `lastSubmissionAt == request.time`.
+- O ciclo só aceita o incremento quando a avaliação `lastSubmission + '__' + e-mail do token` foi gravada na mesma requisição pelo mesmo aluno. O incremento deve ser 1 no primeiro envio e 0 nos reenvios.
+- O documento do ciclo é lido pela turma e, com votação aberta, pelo público geral. Por isso `lastSubmission` guarda só o projeto e `lastWaiver` guarda o id da auditoria da dispensa, nunca o id de uma atribuição, que contém o e-mail do aluno ([SEG-01](SEGURANCA.md#seg-01)).
 
 O uso de `increment` faz as regras compararem com o valor atual do servidor. Envios simultâneos não falham por leitura defasada. Todo envio escreve no documento do ciclo, e as regras exigem `status == 'open'` e o prazo vigente no momento da gravação. Por isso, envio e encerramento ficam serializados. A suíte cobre envios disputando o encerramento: todo envio confirmado está armazenado, todo envio recusado não deixou resíduo, e o contador final coincide com as avaliações enviadas.
 
