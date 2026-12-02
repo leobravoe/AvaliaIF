@@ -145,7 +145,7 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
   const leftOut = roster.filter((person) => !assigned.has(person.email))
 
   return (
-    <Modal title="Importar projetos" open={open} onClose={onClose} footer={
+    <Modal title="Importar projetos" open={open} onClose={onClose} busy={action.busy === 'import'} dirty={text.trim() !== ''} footer={
       <>
         <Button variant="secondary" onClick={onClose}>Cancelar</Button>
         <Button busy={action.busy === 'import'} disabled={!result || result.projects.length === 0 || errors.length > 0} onClick={() => result && void action.run('import', async () => {
@@ -221,7 +221,7 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
   const { classId, cycleId, cycle, projects, members } = context
   const editable = cycle.status === 'draft' || cycle.status === 'editing'
   const action = useAction()
-  const [editing, setEditing] = useState<{ id: string | null; form: ProjectInput } | null>(null)
+  const [editing, setEditing] = useState<{ id: string | null; form: ProjectInput; original?: string } | null>(null)
   const [memberFilter, setMemberFilter] = useState('')
   const [qr, setQr] = useState<{ url: string; title: string } | null>(null)
   const [importing, setImporting] = useState(false)
@@ -262,7 +262,7 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
           <Button variant="ghost" icon={<Download className="size-4" aria-hidden />} onClick={() => downloadText(projectsToCsv(projects), 'projetos.csv')}>Exportar CSV</Button>
         )}
         {editable && <Button variant="secondary" icon={<Upload className="size-4" aria-hidden />} onClick={() => setImporting(true)}>Importar projetos</Button>}
-        {editable && <Button icon={<Plus className="size-4" aria-hidden />} onClick={() => setEditing({ id: null, form: emptyProject(projects.length + 1) })}>Novo projeto</Button>}
+        {editable && <Button icon={<Plus className="size-4" aria-hidden />} onClick={() => { const form = emptyProject(projects.length + 1); setEditing({ id: null, form, original: JSON.stringify(form) }) }}>Novo projeto</Button>}
       </div>
       {projects.length === 0 ? <Empty title="Nenhum projeto cadastrado">Cadastre os projetos e selecione os integrantes entre os alunos da turma.</Empty> : (
         <ul className="grid gap-4 md:grid-cols-2">
@@ -275,7 +275,7 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
                     <>
                       <Button variant="ghost" className="min-h-8 px-2" aria-label={`Editar ${project.title}`} onClick={() => {
                         const { id, createdAt: _c, updatedAt: _u, ...form } = project
-                        setEditing({ id, form })
+                        setEditing({ id, form, original: JSON.stringify(form) })
                       }}><Pencil className="size-4" aria-hidden /></Button>
                       <Button variant="ghost" className="min-h-8 px-2" aria-label={`Excluir ${project.title}`} busy={action.busy === project.id} onClick={() => {
                         if (window.confirm(`Excluir o projeto "${project.title}"?`)) void action.run(project.id, async () => { await deleteProject(db, classId, cycleId, project.id); await context.reload() })
@@ -298,7 +298,7 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
         </ul>
       )}
 
-      <Modal title={editing?.id ? 'Editar projeto' : 'Novo projeto'} open={editing !== null} onClose={() => setEditing(null)} footer={
+      <Modal title={editing?.id ? 'Editar projeto' : 'Novo projeto'} open={editing !== null} onClose={() => setEditing(null)} busy={action.busy === 'save'} dirty={editing !== null && JSON.stringify(editing.form) !== editing.original} footer={
         <Button busy={action.busy === 'save'} disabled={!formValid} onClick={() => editing && void action.run('save', async () => {
           await saveProject(db, classId, cycleId, editing.id, { ...editing.form, title: editing.form.title.trim() })
           setEditing(null)

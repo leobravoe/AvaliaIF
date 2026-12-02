@@ -258,7 +258,8 @@ const PublicationTab = ({ context }: { context: CycleContext }) => {
         </ul>
       </Card>
 
-      <Modal title={dialog ? { publish: 'Publicar resultados', republish: 'Republicar resultados', revoke: 'Revogar publicação', reopen: 'Reabrir avaliações', archive: 'Arquivar ciclo', relax: 'Permitir encerrar com pendências', visibility: 'Alterar visibilidade e republicar', apply: 'Aplicar a visibilidade aos alunos' }[dialog.kind] : ''} open={dialog !== null} onClose={() => setDialog(null)} footer={
+      <Modal title={dialog ? { publish: 'Publicar resultados', republish: 'Republicar resultados', revoke: 'Revogar publicação', reopen: 'Reabrir avaliações', archive: 'Arquivar ciclo', relax: 'Permitir encerrar com pendências', visibility: 'Alterar visibilidade e republicar', apply: 'Aplicar a visibilidade aos alunos' }[dialog.kind] : ''} open={dialog !== null} onClose={() => setDialog(null)} busy={dialog !== null && action.busy === dialog.kind}
+        dirty={dialog !== null && dialog.kind !== 'visibility' && dialog.kind !== 'apply' && dialog.reason.trim() !== ''} footer={
         <>
           <Button variant="secondary" onClick={() => setDialog(null)}>Cancelar</Button>
           <Button variant={dialog?.kind === 'revoke' ? 'danger' : 'primary'} busy={action.busy === dialog?.kind} disabled={dialog !== null && dialog.kind !== 'publish' && dialog.kind !== 'archive' && dialog.reason.trim().length < 5} onClick={confirm}>Confirmar</Button>

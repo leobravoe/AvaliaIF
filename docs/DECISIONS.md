@@ -137,3 +137,20 @@ Quando uma dependência transitiva vulnerável estiver presa por um pacote diret
 ## 01/12/2026 — Moderação auditada
 
 Substitui a retirada de `evaluation.moderate` da decisão "Auditoria só junto da operação registrada". A moderação de comentários decide o que os alunos leem nas publicações, por isso entra no histórico (RN31). Cada moderação grava um registro `evaluation.moderate`, com a avaliação em `target` e o novo estado e o motivo em `reason`. O documento `moderation/{evalId}` guarda o estado atual e o `auditId` do registro. Consequência: moderações antigas, sem `auditId`, continuam válidas para leitura, mas qualquer mudança nelas passa a gerar registro.
+
+## 02/12/2026 — Cor da turma, com Branco como padrão
+
+Cada turma pode ter uma cor, escolhida entre 12 opções no estilo das cores de evento do Google Agenda (`CLASS_COLORS` em `shared/src/constants.ts`), em "Nova turma" e em "Dados da turma". A primeira, Branco, é o padrão. Uma turma branca aparece como antes de as cores existirem. As outras cores são adicionais e marcam o cartão com uma faixa e um ponto, e o cabeçalho da turma com um ponto. Consequências:
+
+- **Sem migração:** o banco guarda só o id (`color`). Turmas sem o campo, inclusive as cadastradas antes dele, valem Branco na leitura (`classColor`). Turmas novas gravam `branco` quando nenhuma cor é escolhida, e a duplicação copia a cor.
+- **Regras:** `validClass` aceita `color` ausente ou um id da lista fechada. Responsável e co-servidores mudam a cor; o aluno não. Um teste unitário compara a lista das regras com a paleta, para as duas não divergirem.
+- **Implantação:** as regras precisam ser publicadas antes do front-end. Sem isso, criar ou editar turma é recusado em produção, porque o novo campo é enviado.
+
+## 02/12/2026 — Modal fecha ao clicar fora, com proteção do conteúdo
+
+Todo `Modal` fecha com um clique no fundo escurecido, além do Esc e do X. O clique precisa começar e terminar no fundo, então arrastar uma seleção de texto para fora não fecha. Para não perder o que foi digitado, o modal recebe duas propriedades:
+
+- `busy`: com uma gravação em andamento, o fundo e o Esc não fecham.
+- `dirty`: com conteúdo digitado, o fundo e o Esc pedem "Descartar o que foi preenchido?". Está nos modais de formulário: nova turma, novo ciclo, importar projetos, editar projeto, dispensa, pausa, prorrogação e as justificativas da publicação.
+
+O X e os botões Cancelar continuam fechando direto, porque são escolhas explícitas.

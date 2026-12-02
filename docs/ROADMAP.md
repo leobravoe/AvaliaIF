@@ -185,6 +185,15 @@ Próxima pendência: publicar as regras (`npx firebase deploy --only firestore`)
 
 Próxima pendência: publicar as regras e homologar o ciclo completo com contas reais.
 
+## Cores das turmas e modais (02/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Cor da turma com 12 opções no estilo do Google Agenda, escolhida em "Nova turma" e em "Dados da turma"; Branco é o padrão e mantém a aparência anterior, inclusive nas turmas antigas, sem migração; as outras cores marcam o cartão em "Minhas turmas" e o cabeçalho da turma; a duplicação copia a cor | Testes de regras (55 de 55): cor padrão, ids fora da paleta recusados, co-servidor troca, aluno não, turma sem o campo editável e arquivável, cópia com a mesma cor. Unitários: padrão, unicidade da paleta, lista das regras igual à paleta. No navegador, com emuladores: criação com Pavão pelo teclado (setas), troca para Uva em Dados da turma, cartão e cabeçalho coloridos, turma Branco inalterada, 375 px sem rolagem lateral |
+| Modais fecham ao clicar no fundo; com conteúdo digitado, o fundo e o Esc pedem confirmação; durante uma gravação, não fecham | No navegador: formulário vazio fecha com clique e com toque em 375 px; com nome digitado, o fundo e o Esc pedem confirmação e mantêm o texto; clique dentro e seleção arrastada para fora não fecham |
+
+Próxima pendência: publicar as regras (`npx firebase deploy --only firestore`) antes do merge, porque o front-end passa a enviar `color` ao criar e editar turmas.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

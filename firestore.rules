@@ -176,8 +176,11 @@ service cloud.firestore {
       function validClass() {
         let d = request.resource.data;
         return d.keys().hasOnly(['name', 'campus', 'course', 'subject', 'year', 'semester', 'description',
-            'ownerUid', 'ownerEmail', 'editorEmails', 'status', 'createdAt', 'updatedAt'])
+            'ownerUid', 'ownerEmail', 'editorEmails', 'color', 'status', 'createdAt', 'updatedAt'])
           && validEditors(editorsOf(d))
+          // Ids de CLASS_COLORS (shared/src/constants.ts); turmas antigas não têm o campo.
+          && d.get('color', 'branco') in ['branco', 'pavao', 'tomate', 'flamingo', 'tangerina', 'banana', 'salvia',
+              'manjericao', 'mirtilo', 'lavanda', 'uva', 'grafite']
           && !(d.ownerEmail in editorsOf(d))
           && str(d.name, 1, 120)
           && str(d.campus, 0, 120) && str(d.course, 0, 120) && str(d.subject, 0, 120)

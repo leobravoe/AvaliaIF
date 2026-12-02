@@ -18,6 +18,41 @@ const MIN_WAIVER_REASON = 5
 /** Limite de co-servidores por turma; as regras validam até este número sem laços. */
 const MAX_CLASS_EDITORS = 10
 
+/**
+ * Cores das turmas, no estilo das cores de eventos do Google Agenda. O banco guarda só o `id`,
+ * então um tom pode mudar sem migração. A lista de ids é repetida em `firestore.rules`
+ * (`validClass`); um teste unitário confere as duas. A primeira, Branco, é o padrão: a turma
+ * aparece como antes das cores existirem, sem faixa nem ponto colorido.
+ */
+const CLASS_COLORS = [
+  { id: 'branco', label: 'Branco', hex: '#FFFFFF' },
+  { id: 'pavao', label: 'Pavão', hex: '#039BE5' },
+  { id: 'tomate', label: 'Tomate', hex: '#D50000' },
+  { id: 'flamingo', label: 'Flamingo', hex: '#E67C73' },
+  { id: 'tangerina', label: 'Tangerina', hex: '#F4511E' },
+  { id: 'banana', label: 'Banana', hex: '#F6BF26' },
+  { id: 'salvia', label: 'Sálvia', hex: '#33B679' },
+  { id: 'manjericao', label: 'Manjericão', hex: '#0B8043' },
+  { id: 'mirtilo', label: 'Mirtilo', hex: '#3F51B5' },
+  { id: 'lavanda', label: 'Lavanda', hex: '#7986CB' },
+  { id: 'uva', label: 'Uva', hex: '#8E24AA' },
+  { id: 'grafite', label: 'Grafite', hex: '#616161' },
+] as const
+
+type ClassColorId = (typeof CLASS_COLORS)[number]['id']
+type ClassColor = (typeof CLASS_COLORS)[number]
+
+/** Cor das turmas sem cor informada, inclusive as cadastradas antes do campo existir. */
+const DEFAULT_CLASS_COLOR: ClassColorId = CLASS_COLORS[0].id
+
+const isClassColorId = (value: unknown): value is ClassColorId => CLASS_COLORS.some((color) => color.id === value)
+
+/** Cor exibida de uma turma: a cadastrada ou, se ausente ou desconhecida, Branco. */
+const classColor = (value: unknown): ClassColor => CLASS_COLORS.find((color) => color.id === value) ?? CLASS_COLORS[0]
+
+/** Verdadeiro quando a turma tem uma cor além do Branco padrão (só então a interface a destaca). */
+const hasClassColor = (value: unknown) => classColor(value).id !== DEFAULT_CLASS_COLOR
+
 const CYCLE_STATUSES = ['draft', 'opening', 'open', 'editing', 'closed', 'published', 'archived'] as const
 const STUDENT_VISIBLE_CYCLE_STATUSES = ['open', 'editing', 'closed', 'published', 'archived'] as const
 /** Estados em que configuração e projetos podem ser alterados. */
@@ -116,6 +151,11 @@ export {
   WRITE_BATCH_LIMIT,
   MIN_WAIVER_REASON,
   MAX_CLASS_EDITORS,
+  CLASS_COLORS,
+  DEFAULT_CLASS_COLOR,
+  isClassColorId,
+  classColor,
+  hasClassColor,
   CYCLE_STATUSES,
   STUDENT_VISIBLE_CYCLE_STATUSES,
   EDITABLE_CYCLE_STATUSES,
@@ -128,3 +168,4 @@ export {
   DEFAULT_RUBRIC,
   DISTRIBUTION_BANDS,
 }
+export type { ClassColorId, ClassColor }

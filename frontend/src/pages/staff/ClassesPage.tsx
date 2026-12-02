@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Plus } from 'lucide-react'
+import { classColor, hasClassColor } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useActor } from '../../contexts/AuthContext.tsx'
 import { useAction, useAsync } from '../../hooks/useAsync.ts'
 import { createClass, listOwnClasses } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
-import { Alert, Badge, Button, Card, Checkbox, Empty, Modal, Spinner } from '../../components/ui/index.tsx'
+import { Alert, Badge, Button, Card, Checkbox, ColorDot, Empty, Modal, Spinner, cx } from '../../components/ui/index.tsx'
 import { ClassForm } from './ClassForm.tsx'
 import createClassVideo from '../../assets/criar-turma.mp4'
 
@@ -16,6 +17,7 @@ const ClassesPage = () => {
   const classes = useAsync(() => listOwnClasses(db, actor), [actor.uid])
   const action = useAction()
   const [creating, setCreating] = useState(false)
+  const [createDirty, setCreateDirty] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const visible = (classes.data ?? [])
     .filter((item) => showArchived || item.status === 'active')
@@ -34,11 +36,18 @@ const ClassesPage = () => {
         <Empty title="Nenhuma turma ainda">Crie uma turma e importe a lista de alunos para começar.</Empty>
       ) : (
         <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {visible.map((item) => (
+          {visible.map((item) => {
+            // Branco (padrão) mantém o cartão como antes; as outras cores ganham faixa e ponto.
+            const color = hasClassColor(item.color) ? classColor(item.color) : null
+            return (
             <li key={item.id}>
-              <Link to={`/servidor/turmas/${item.id}`} className="block h-full rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200 transition hover:ring-brand-600">
+              <Link
+                to={`/servidor/turmas/${item.id}`}
+                className={cx('block h-full rounded-xl bg-white p-5 shadow-sm ring-1 ring-slate-200 transition hover:ring-brand-600', color && 'border-l-8')}
+                style={color ? { borderLeftColor: color.hex } : undefined}
+              >
                 <div className="flex items-start justify-between gap-2">
-                  <h2 className="font-semibold">{item.name}</h2>
+                  <h2 className="flex items-center gap-2 font-semibold">{color && <ColorDot hex={color.hex} />}{item.name}</h2>
                   <span className="flex shrink-0 gap-1">
                     {item.ownerUid !== actor.uid && <Badge tone="info">Compartilhada</Badge>}
                     {item.status === 'archived' && <Badge>Arquivada</Badge>}
@@ -48,14 +57,16 @@ const ClassesPage = () => {
                 <p className="mt-2 text-xs text-slate-500">{item.year}{item.semester ? `/${item.semester}` : ''}{item.ownerUid !== actor.uid ? ` · responsável: ${item.ownerEmail}` : ''}</p>
               </Link>
             </li>
-          ))}
+            )
+          })}
         </ul>
       )}
-      <Modal title="Nova turma" open={creating} onClose={() => setCreating(false)}>
+      <Modal title="Nova turma" open={creating} onClose={() => { setCreating(false); setCreateDirty(false) }} busy={action.busy === 'create'} dirty={createDirty}>
         {action.error && <div className="mb-3"><Alert tone="danger">{action.error}</Alert></div>}
         <ClassForm
           submitLabel="Criar turma"
           busy={action.busy === 'create'}
+          onDirtyChange={setCreateDirty}
           onSubmit={(input) => void action.run('create', async () => {
             const id = await createClass(db, actor, input)
             navigate(`/servidor/turmas/${id}`)

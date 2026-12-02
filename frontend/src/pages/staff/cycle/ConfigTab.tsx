@@ -220,7 +220,7 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
         </Card>
       )}
 
-      <Modal title={editing ? 'Reabrir avaliações' : 'Abrir ciclo de avaliação'} open={confirmOpen} onClose={() => setConfirmOpen(false)} footer={
+      <Modal title={editing ? 'Reabrir avaliações' : 'Abrir ciclo de avaliação'} open={confirmOpen} onClose={() => setConfirmOpen(false)} busy={action.busy === 'open'} footer={
         <>
           <Button variant="secondary" onClick={() => setConfirmOpen(false)}>Voltar</Button>
           <Button busy={action.busy === 'open'} disabled={plan.errors.length > 0} onClick={() => void action.run('open', async () => {
@@ -256,7 +256,7 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
         </div>
       </Modal>
 
-      <Modal title="Pausar avaliações e editar" open={pause !== null} onClose={() => setPause(null)} footer={
+      <Modal title="Pausar avaliações e editar" open={pause !== null} onClose={() => setPause(null)} busy={action.busy === 'pause'} dirty={(pause?.reason.trim() ?? '') !== ''} footer={
         <Button busy={action.busy === 'pause'} onClick={() => pause && void action.run('pause', async () => {
           await startEditing(db, actor, classId, cycleId, pause.reason)
           setPause(null)
@@ -273,7 +273,7 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
         )}
       </Modal>
 
-      <Modal title="Prorrogar prazo" open={extend.open} onClose={() => setExtend({ ...extend, open: false })} footer={
+      <Modal title="Prorrogar prazo" open={extend.open} onClose={() => setExtend({ ...extend, open: false })} busy={action.busy === 'extend'} dirty={extend.reason.trim() !== ''} footer={
         <Button busy={action.busy === 'extend'} disabled={extend.reason.trim().length < 5} onClick={() => void action.run('extend', async () => {
           await extendDeadline(db, actor, classId, cycleId, fromLocalInput(extend.endAt), extend.reason.trim())
           setExtend({ ...extend, open: false })
