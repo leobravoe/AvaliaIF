@@ -386,15 +386,19 @@ service cloud.firestore {
               && onlyChanged(['endAt', 'lastAuditId', 'updatedAt'])
               && d.endAt is timestamp && d.endAt > o.endAt
               && auditedNow(classId, d.lastAuditId, 'cycle.extend', cycleId))
-            // Dispensa justificada: uma atribuição por requisição.
+            // Dispensa justificada: uma atribuição por requisição. `lastWaiver` guarda o id da
+            // auditoria (restrita ao servidor), nunca o da atribuição, que contém o e-mail (SEG-01).
             || (o.status == 'open' && d.status == 'open'
               && onlyChanged(['counters', 'lastWaiver', 'updatedAt'])
               && d.counters.diff(o.counters).affectedKeys().hasOnly(['waived'])
               && d.counters.waived == o.counters.waived + 1
-              && d.lastWaiver is string
-              && get(assignmentPath(d.lastWaiver)).data.status == 'pending'
-              && getAfter(assignmentPath(d.lastWaiver)).data.status == 'waived'
-              && getAfter(assignmentPath(d.lastWaiver)).data.waivedAt == request.time)
+              && auditedNow(classId, d.lastWaiver, 'assignment.waive', cycleId)
+              && waiverRecorded(getAfter(auditPath(classId, d.lastWaiver)).data.target, d.lastWaiver))
+            // Limpeza de ciclos antigos: identificadores de envio e dispensa só podem virar null.
+            || (d.status == o.status
+              && onlyChanged(['lastSubmission', 'lastWaiver', 'updatedAt'])
+              && (d.lastSubmission == null || d.lastSubmission == o.lastSubmission)
+              && (d.lastWaiver == null || d.lastWaiver == o.lastWaiver))
             // Flexibilização justificada: permite encerrar sem todas as avaliações (ausências, desistências).
             || (o.status == 'open' && d.status == 'open'
               && onlyChanged(['settings', 'lastAuditId', 'updatedAt'])
@@ -441,6 +445,14 @@ service cloud.firestore {
           ) && d.updatedAt == request.time;
         }
 
+        function waiverRecorded(assignmentId, auditId) {
+          return assignmentId is string
+            && get(assignmentPath(assignmentId)).data.status == 'pending'
+            && getAfter(assignmentPath(assignmentId)).data.status == 'waived'
+            && getAfter(assignmentPath(assignmentId)).data.waivedAt == request.time
+            && getAfter(assignmentPath(assignmentId)).data.waiverAuditId == auditId;
+        }
+
         function validSwitch(d, o) {
           return d.activePublicationId is string
             && getAfter(pubPath(d.activePublicationId)).data.status == 'complete'
@@ -450,6 +462,12 @@ service cloud.firestore {
         }
 
         // --- Contador de envios mantido pelo aluno, verificado contra a avaliação ---
+        // `lastSubmission` guarda só o projeto avaliado; o id da avaliação (projeto__e-mail) é
+        // reconstruído com o e-mail do próprio token, para não expor quem avaliou (SEG-01).
+
+        function ownEvalId(projectId) {
+          return projectId + '__' + myEmail();
+        }
 
         function studentSubmission(d, o) {
           return isActiveMember(classId)
@@ -457,11 +475,12 @@ service cloud.firestore {
             && onlyChanged(['counters', 'lastSubmission', 'lastSubmissionAt'])
             && d.counters.diff(o.counters).affectedKeys().hasOnly(['submitted'])
             && d.lastSubmission is string
+            && !d.lastSubmission.matches('.*@.*')
             && d.lastSubmissionAt == request.time
-            && getAfter(evalPath(d.lastSubmission)).data.status == 'submitted'
-            && getAfter(evalPath(d.lastSubmission)).data.evaluatorEmail == myEmail()
-            && getAfter(evalPath(d.lastSubmission)).data.updatedAt == request.time
-            && d.counters.submitted == o.counters.submitted + (submittedBefore(d.lastSubmission) ? 0 : 1);
+            && getAfter(evalPath(ownEvalId(d.lastSubmission))).data.status == 'submitted'
+            && getAfter(evalPath(ownEvalId(d.lastSubmission))).data.evaluatorEmail == myEmail()
+            && getAfter(evalPath(ownEvalId(d.lastSubmission))).data.updatedAt == request.time
+            && d.counters.submitted == o.counters.submitted + (submittedBefore(ownEvalId(d.lastSubmission)) ? 0 : 1);
         }
 
         allow get: if isOwner(classId)
@@ -576,7 +595,7 @@ service cloud.firestore {
               && auditedNow(classId, d.waiverAuditId, 'assignment.waive', cycleId)
               && getAfter(auditPath(classId, d.waiverAuditId)).data.target == assignmentId
               && !submittedBefore(assignmentId)
-              && cycleAfter.lastWaiver == assignmentId
+              && cycleAfter.lastWaiver == d.waiverAuditId
               && cycleAfter.counters.waived == cycle.counters.waived + 1;
           }
 
@@ -622,7 +641,7 @@ service cloud.firestore {
               && d.revision == previousRevision + (complete ? 1 : 0)
               && (complete
                   ? (d.submittedAt == request.time
-                     && getAfter(cyclePath(classId, cycleId)).data.lastSubmission == evalId
+                     && getAfter(cyclePath(classId, cycleId)).data.lastSubmission == assignment.projectId
                      && getAfter(cyclePath(classId, cycleId)).data.lastSubmissionAt == request.time)
                   : d.submittedAt == null);
           }

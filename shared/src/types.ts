@@ -114,8 +114,10 @@ interface CycleDoc<T = TimestampLike> {
   startAt: T
   endAt: T
   counters: CycleCounters
+  /** Projeto do último envio. Nunca o id da avaliação, que contém o e-mail do aluno (SEG-01). */
   lastSubmission: string | null
   lastSubmissionAt: T | null
+  /** Id da auditoria da última dispensa (restrita ao servidor), não o da atribuição (SEG-01). */
   lastWaiver: string | null
   lastAuditId: string | null
   openedAt: T | null

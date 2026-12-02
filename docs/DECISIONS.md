@@ -121,3 +121,7 @@ A seção 12.3 da proposta prevê os modos privado, comparativo e compartilhado.
 - **O que fica restrito:** quem avaliou, e-mails dos autores e a nota acadêmica. Esses dados continuam só em `results/{projectId}`, lido pela própria equipe.
 - **Público geral:** não lê o painel.
 - **Mudança de visibilidade:** pode ser feita com o ciclo aberto, encerrado ou publicado, sem pausar nem reabrir, com auditoria `cycle.visibility`. Só `resultsVisibility`, `showRanking` e `showOtherComments` mudam. Publicações já feitas são imutáveis. Por isso, com o ciclo publicado, salvar a nova visibilidade abre uma confirmação e gera em seguida uma nova versão: os alunos veem a mudança na hora, e a versão anterior fica no histórico. Se a visibilidade do ciclo divergir da versão visível, a tela avisa e oferece aplicá-la.
+
+## 01/12/2026 — Nenhum e-mail de aluno em documentos lidos pela turma ou pelo público
+
+As regras do Firestore liberam documentos inteiros, não campos. Todo documento lido por mais de uma pessoa (ciclo, `publicProjects`, `board`, `overview`) não pode conter e-mail de aluno nem id que o embuta, como `projeto__e-mail`. No ciclo, `lastSubmission` guarda o projeto e `lastWaiver` guarda o id da auditoria da dispensa; as regras reconstroem o id da avaliação com o e-mail do token. Consequência: novos campos de controle em documentos compartilhados precisam de ids opacos, e um teste deve afirmar a ausência de `@` no documento lido pelo papel com menos acesso. Ver [SEG-01](SEGURANCA.md#seg-01).
