@@ -212,5 +212,5 @@ Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualiz
 | CSP | Aberta: depende de validar o login real do Google na homologação |
 | Limite de requisições | Aceita: o plano Spark não tem servidor para aplicá-lo |
 | Domínio do Google Workspace (`hd`) | Aceita: o token do Firebase não traz o claim; o e-mail verificado exige acesso à caixa institucional |
-| Console do Firebase e do Google Cloud | Aberta: conferência manual do responsável (domínios autorizados, API key, provedores, App Check) |
+| Console do Firebase e do Google Cloud | Conferida em 02/12/2026. Provedores: só Google. Ações do usuário: proteção contra enumeração de e-mails ligada. Domínios autorizados: `localhost`, `avaliaif-516321.firebaseapp.com`, `leobravoe.github.io` e `avaliaif-516321.web.app` (padrão, o console não permite remover; sem Hosting, nada é servido nele). API key "Browser key": restrita aos referenciadores `https://leobravoe.github.io/*` e `https://avaliaif-516321.firebaseapp.com/*` e às APIs Identity Toolkit, Token Service e Cloud Firestore (antes: sem restrição de site e 25 APIs). App Check: adiado para depois da homologação; se adotado, reincluir a Firebase App Check API na chave |
 | Regras em produção | Aberta: `npx firebase deploy --only firestore` pelo responsável |

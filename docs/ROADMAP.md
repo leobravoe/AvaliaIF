@@ -169,6 +169,14 @@ Próxima pendência: auditar a moderação de comentários (lacuna aberta em SEG
 
 Próxima pendência: publicar as regras e conferir o console (itens abertos em "Acompanhamento das lacunas" de SEGURANCA).
 
+## Console conferido (02/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Conferência do Firebase e do Google Cloud registrada no quadro de lacunas de [SEGURANCA](SEGURANCA.md): só Google como provedor, proteção contra enumeração ligada, domínios autorizados revisados e API key restrita ao GitHub Pages e ao domínio de login, com 3 APIs (Identity Toolkit, Token Service e Cloud Firestore) | Lida no console: provedores, ações do usuário e domínios. Lista de credenciais mostrando "Referenciadores HTTP, 3 APIs" depois de salvar. O login real no site, após a propagação de até 5 minutos, fica com o responsável |
+
+Próxima pendência: entrar no site com a conta institucional para confirmar o login com a chave restrita, publicar as regras e homologar com contas reais.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
