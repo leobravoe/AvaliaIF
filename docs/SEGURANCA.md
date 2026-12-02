@@ -2,6 +2,8 @@
 
 Registro dos testes de intrusão do AvaliaIF: o que foi testado, o que foi encontrado, como foi corrigido e o que continua em aberto. Cada achado tem um teste em `tests/security` ou `tests/unit` que falhava antes da correção e passa depois.
 
+Para uma nova rodada, use o prompt em [prompts/PENTEST](prompts/PENTEST.md) (no Claude Code: `/pentest [foco]`).
+
 ## Rodada de 01/12/2026
 
 **Escopo:** `firestore.rules`, operações do front-end (`frontend/src/services/operations.ts`), exportações, rotas, workflows do GitHub Actions e dependências. Os testes rodaram só nos emuladores (`demo-avaliaif`), com dados fictícios. O projeto de produção não foi acessado e nenhuma regra foi publicada.
@@ -100,3 +102,99 @@ npm run test:rules
 ```
 
 O bloco "identificadores no documento do ciclo" contém os três cenários do SEG-01.
+
+## Rodada de 01/12/2026 (segunda)
+
+**Escopo:** sem foco definido. Desde a rodada anterior, só mudou a correção do SEG-01. A rodada foi às superfícies menos sondadas:
+
+- auditoria e transições do servidor;
+- co-servidor removido;
+- consultas de grupo feitas por servidores;
+- versões substituídas de publicações;
+- escritas indevidas de aluno (perfil, matrícula e auditoria);
+- login fictício no build de produção;
+- URLs de projeto.
+
+Feita nos emuladores, com dados fictícios, sobre a branch do PR do SEG-01.
+
+**Papéis:** dois servidores com turmas distintas, co-servidor (depois removido), alunos ativos e autor de projeto.
+
+**Bateria base:** typecheck, `test:unit` (46), `test:rules` (50) e build verdes. Depois da rodada: 46 e 52.
+
+### Mapa de ataque
+
+| Classe | Onde no AvaliaIF | Resultado |
+| --- | --- | --- |
+| A09 / RN31: integridade do histórico | `auditLogs` criado sem a transição correspondente | **SEG-02, corrigido** |
+| API1 BOLA | servidor B gravando auditoria na turma A; autor lendo resultado de versão substituída; aluno listando publicações | Negado |
+| API5 BFLA | aluno gravando auditoria, a própria matrícula, perfil de outro uid ou perfil com papel `staff`; dono trocando `ownerUid` | Negado |
+| Revogação de acesso | co-servidor removido de `editorEmails` lendo o ciclo e gravando nota docente | Negado |
+| Consulta de grupo | servidores (dono e outro) consultando `members` por e-mail de aluno; aluno consultando `assignments` por grupo | Negado; só o próprio aluno lê as próprias matrículas |
+| A07 Identificação | formulário "conta fictícia" e `signInEmulator` | Só existem com `VITE_USE_EMULATORS=true`; no build de produção a função retorna sem fazer nada |
+| A03 XSS | URLs de projeto em `href` | O React 19 de produção substitui URLs `javascript:` (mensagem "React has blocked a javascript: URL" no bundle do `react-dom`) |
+
+### SEG-02
+
+**Registros de auditoria sem a operação correspondente**
+
+| | |
+| --- | --- |
+| Severidade | Baixa |
+| CWE / OWASP | CWE-345 (verificação insuficiente da autenticidade dos dados); A09:2021 Security Logging and Monitoring Failures; RN31 da proposta |
+| Afetados | `firestore.rules` (`auditLogs`), `shared/src/constants.ts` (`AUDIT_ACTIONS`) |
+| Teste | `tests/security/rules.test.ts`, bloco "auditoria vinculada à transição" |
+
+**Causa raiz.** As transições exigiam um registro novo de auditoria (`auditedNow`), mas o inverso não valia. A regra de criação de `auditLogs` conferia só o papel, os campos e o autor. Qualquer dono ou co-servidor podia gravar um registro avulso, com qualquer ação da lista, para qualquer `cycleId`, inclusive inexistente. A lista ainda aceitava `evaluation.moderate`, ação que nenhuma operação grava.
+
+**Exploração.** Um co-servidor grava "cycle.revoke" com um motivo inventado. O histórico da aba Publicação passa a mostrar uma revogação que não aconteceu. O registro sai no nome real de quem o gravou, e notas, atribuições e publicações não mudam. Por isso a severidade é baixa.
+
+**Evidência de vazamento (antes).** Sonda com marcadores:
+
+```text
+co-servidor grava cycle.revoke avulso          => PERMITIDO
+dono grava assignment.waive avulso             => PERMITIDO
+dono grava auditoria de ciclo inexistente      => PERMITIDO
+histórico visto pelo dono [["assignment.waive","prof.a@…","DISPENSA-FALSA"],["cycle.revoke","co@…","REVOGACAO-FALSA"],["cycle.open",…]]
+estado real do ciclo open dispensas 0
+```
+
+O teste novo falhou nas regras antigas com `Expected request to fail, but it succeeded`.
+
+**Correção.**
+
+- O registro só é aceito se o ciclo, depois da mesma escrita, apontar para ele:
+  - `lastAuditId == logId` nas transições do ciclo;
+  - `lastWaiver == logId` nas dispensas, que guarda o id da auditoria desde o SEG-01.
+- Ciclo inexistente faz o `getAfter` falhar, e o registro é recusado.
+- `evaluation.moderate` saiu da lista das regras e de `AUDIT_ACTIONS`.
+- As transições já gravavam auditoria e ciclo juntos, por isso o front-end não muda.
+
+**Evidência de não vazamento (depois).** Ficam recusados:
+
+- revogação avulsa;
+- dispensa avulsa;
+- registro para ciclo inexistente;
+- `evaluation.moderate`;
+- registro de dispensa apontado como `lastAuditId` de uma prorrogação.
+
+O histórico mostra só `cycle.open`. Prorrogação, dispensa, flexibilização e encerramento reais continuam gravando os cinco registros esperados, e as 50 regras anteriores seguem verdes.
+
+**Resíduo aceito.** O dono ou o co-servidor ainda escolhe o texto do motivo e o `target` das transições de ciclo; as regras conferem o `target` só na dispensa. O registro continua atribuído ao autor real.
+
+### Pistas descartadas
+
+- **Contadores fixados pelo servidor na reabertura:** na passagem `opening → open` de um ciclo reaberto, o servidor informa `counters.submitted` e `counters.waived`, desde que a soma não passe de `expected`. Um servidor pode inflar os contadores na própria turma para encerrar com pendências. Isso está dentro do modelo de confiança documentado: contra erros do servidor na própria turma, a proteção é a conferência de consistência da apuração (RN33), que recusa a publicação. Além disso, a flexibilização auditada já permite encerrar com pendências.
+
+### Lacunas residuais
+
+As da rodada anterior continuam valendo. Acrescenta-se:
+
+- **Moderação sem histórico:** `moderation/{evalId}` guarda só o estado atual (quem moderou, motivo e horário), e uma nova moderação sobrescreve a anterior. Se a moderação for considerada operação crítica (RN31), precisa de uma transição auditada própria. Fica como decisão de produto.
+
+### Como reproduzir
+
+```powershell
+npm run test:rules
+```
+
+O bloco "auditoria vinculada à transição" contém os dois cenários do SEG-02.

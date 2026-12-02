@@ -24,6 +24,7 @@ const STUDENT_VISIBLE_CYCLE_STATUSES = ['open', 'editing', 'closed', 'published'
 const EDITABLE_CYCLE_STATUSES = ['draft', 'editing'] as const
 const RESULTS_VISIBILITY = ['private', 'comparative', 'shared', 'open'] as const
 
+/** Ações aceitas pelas regras; cada uma acompanha uma transição do ciclo (SEG-02). */
 const AUDIT_ACTIONS = [
   'cycle.open',
   'cycle.extend',
@@ -37,7 +38,6 @@ const AUDIT_ACTIONS = [
   'cycle.edit',
   'cycle.visibility',
   'assignment.waive',
-  'evaluation.moderate',
 ] as const
 
 const DEFAULT_SETTINGS: CycleSettings = {

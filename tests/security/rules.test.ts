@@ -45,6 +45,7 @@ import {
   getClass,
   updateClass,
   setClassEditors,
+  listAuditLogs,
   listOwnClasses,
   relaxRequirement,
   waiveStudents,
@@ -722,6 +723,41 @@ describe('identificadores no documento do ciclo', () => {
     // O fluxo normal segue funcionando depois da limpeza.
     await submitAll(7, classId, cycleId)
     expect((await getCycle(staff.db, classId, cycleId)).counters.submitted).toBe(4)
+  })
+})
+
+describe('auditoria vinculada à transição', () => {
+  // SEG-02: o histórico (RN31) não pode receber registros sem a operação correspondente.
+  const auditDoc = (who: Person, classId: string, data: Record<string, unknown>) =>
+    setDoc(doc(collection(who.db, 'classes', classId, 'auditLogs')), { target: '', reason: '', actorUid: who.uid, actorEmail: who.email, at: serverTimestamp(), ...data })
+
+  it('recusa registros avulsos, de ciclo inexistente e de ação sem transição', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const co = person(env, 'co', 'co@ifsc.edu.br')
+    await setClassEditors(staff.db, staff, classId, [co.email])
+    await assertFails(auditDoc(co, classId, { action: 'cycle.revoke', cycleId, reason: 'REVOGACAO-FALSA' }))
+    await assertFails(auditDoc(staff, classId, { action: 'assignment.waive', cycleId, target: assignmentIdFor('p1', studentEmail(3)), reason: 'DISPENSA-FALSA' }))
+    await assertFails(auditDoc(staff, classId, { action: 'cycle.close', cycleId: 'inexistente', reason: '' }))
+    await assertFails(auditDoc(staff, classId, { action: 'evaluation.moderate', cycleId, reason: 'Comentário ofensivo' }))
+    // Registro de dispensa junto de uma transição de ciclo (e vice-versa) também é recusado.
+    const audit = doc(collection(staff.db, 'classes', classId, 'auditLogs'))
+    const batch = writeBatch(staff.db)
+    batch.set(audit, { action: 'assignment.waive', cycleId, target: cycleId, reason: 'Prazo', actorUid: staff.uid, actorEmail: staff.email, at: serverTimestamp() })
+    batch.update(doc(staff.db, 'classes', classId, 'cycles', cycleId), { endAt: new Date(Date.now() + 48 * hour), lastAuditId: audit.id, updatedAt: serverTimestamp() })
+    await assertFails(batch.commit())
+    const history = await listAuditLogs(staff.db, classId, cycleId)
+    expect(history.map((item) => item.reason)).not.toContain('REVOGACAO-FALSA')
+    expect(history.map((item) => item.action)).toEqual(['cycle.open'])
+  })
+
+  it('as transições reais continuam gravando o histórico', async () => {
+    const { classId, cycleId } = await seedClass(staff, { settings: { requireAllEvaluations: true } })
+    await extendDeadline(staff.db, staff, classId, cycleId, new Date(Date.now() + 48 * hour), 'Feriado')
+    await waiveAssignment(staff.db, staff, classId, cycleId, assignmentIdFor('p1', studentEmail(13)), 'Ausência justificada')
+    await relaxRequirement(staff.db, staff, classId, cycleId, 'Desistências na turma')
+    await closeCycle(staff.db, staff, classId, cycleId)
+    const actions = (await listAuditLogs(staff.db, classId, cycleId)).map((item) => item.action).sort()
+    expect(actions).toEqual(['assignment.waive', 'cycle.close', 'cycle.extend', 'cycle.open', 'cycle.relax'])
   })
 })
 
