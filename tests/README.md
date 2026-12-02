@@ -2,7 +2,7 @@
 
 | Pasta | Comando | Conteúdo |
 | --- | --- | --- |
-| `unit` | `npm run test:unit` | Cálculo conferido à mão (8,68 da proposta), normalização de escalas, 120 atribuições, CSV, anonimato da publicação e PDF |
+| `unit` | `npm run test:unit` | Cálculo conferido à mão (8,68 da proposta), normalização de escalas, 120 atribuições, CSV (inclusive a proteção contra fórmulas), anonimato da publicação e PDF |
 | `security` | `npm run test:rules` | Regras do Firestore nos emuladores, usando as operações reais do front-end |
 | `seed` | `npm run seed` | Turma fictícia da seção 10 para demonstração; requer os emuladores ligados |
 | `seed` | `npm run ensaio`, `npm run ensaio:simulado` | Turma de ensaio a partir dos CSVs em `dados-locais/`; requer os emuladores ligados |
