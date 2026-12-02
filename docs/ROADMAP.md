@@ -153,6 +153,14 @@ Próxima pendência: publicar as regras (`npx firebase deploy --only firestore`)
 
 Próxima pendência: decidir se a moderação de comentários precisa de histórico auditado (RN31) e publicar as regras com SEG-01 e SEG-02.
 
+## Dependências e actions endurecidas (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| `overrides` do npm força `@grpc/grpc-js` 1.14.7 no `@firebase/firestore` (que fixava ~1.9.0, afetada por GHSA-m9gg-hp2v-232j e GHSA-f596-whhp-79r4), sem rebaixar o `firebase`; `npm audit fix` sem `--force` nas ferramentas; actions dos workflows fixadas por SHA da versão maior em uso. Quadro "Acompanhamento das lacunas" em [SEGURANCA](SEGURANCA.md) | `npm audit --omit=dev` sem vulnerabilidades; `npm ls` só com grpc-js 1.14.7; typecheck, unitários (46), regras nos emuladores (52, com o SDK do Firestore usando o grpc-js novo) e build; CI do PR com as actions fixadas |
+
+Próxima pendência: auditar a moderação de comentários (lacuna aberta em SEGURANCA).
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
