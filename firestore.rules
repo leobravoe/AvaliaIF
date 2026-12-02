@@ -230,20 +230,26 @@ service cloud.firestore {
 
       // ----- Auditoria: somente inclusão, sempre junto da operação registrada (SEG-02) -----
       match /auditLogs/{logId} {
-        // O ciclo, depois da escrita, precisa apontar para este registro: `lastAuditId` nas
-        // transições do ciclo e `lastWaiver` nas dispensas. Registro avulso é recusado.
+        // O documento da operação, depois da escrita, precisa apontar para este registro:
+        // `lastAuditId` do ciclo nas transições, `lastWaiver` do ciclo nas dispensas e
+        // `auditId` da moderação da avaliação `target`. Registro avulso é recusado.
+        function moderationPath(d) {
+          return /databases/$(database)/documents/classes/$(classId)/cycles/$(d.cycleId)/moderation/$(d.target);
+        }
+
         function linkedToTransition(d) {
-          let cycleAfter = getAfter(cyclePath(classId, d.cycleId)).data;
-          return d.action == 'assignment.waive'
-            ? cycleAfter.lastWaiver == logId
-            : cycleAfter.lastAuditId == logId;
+          return d.action == 'evaluation.moderate'
+            ? (d.target.size() > 0 && getAfter(moderationPath(d)).data.auditId == logId)
+            : (d.action == 'assignment.waive'
+                ? getAfter(cyclePath(classId, d.cycleId)).data.lastWaiver == logId
+                : getAfter(cyclePath(classId, d.cycleId)).data.lastAuditId == logId);
         }
 
         allow read: if isOwner(classId);
         allow create: if isOwner(classId)
           && request.resource.data.keys().hasOnly(['action', 'cycleId', 'target', 'reason', 'actorUid', 'actorEmail', 'at'])
           && request.resource.data.action in ['cycle.open', 'cycle.extend', 'cycle.close', 'cycle.reopen',
-               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'cycle.relax', 'cycle.edit', 'cycle.visibility', 'assignment.waive']
+               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'cycle.relax', 'cycle.edit', 'cycle.visibility', 'assignment.waive', 'evaluation.moderate']
           && str(request.resource.data.cycleId, 1, 100)
           && linkedToTransition(request.resource.data)
           && str(request.resource.data.target, 0, 300)
@@ -736,16 +742,21 @@ service cloud.firestore {
         }
 
         // ----- Áreas privadas do servidor -----
+        // Moderação: o documento guarda o estado atual; cada mudança deixa um registro
+        // `evaluation.moderate` na auditoria, na mesma escrita (RN31).
         match /moderation/{evalId} {
           allow read: if isOwner(classId);
-          allow write: if isOwner(classId)
+          allow create, update: if isOwner(classId)
             && cycleData(classId, cycleId).status in ['closed', 'published']
-            && request.resource.data.keys().hasOnly(['hideStrengths', 'hideImprovements', 'reason', 'moderatedBy', 'updatedAt'])
+            && request.resource.data.keys().hasOnly(['hideStrengths', 'hideImprovements', 'reason', 'moderatedBy', 'auditId', 'updatedAt'])
             && request.resource.data.hideStrengths is bool
             && request.resource.data.hideImprovements is bool
             && str(request.resource.data.reason, 0, 500)
             && request.resource.data.moderatedBy == request.auth.uid
-            && request.resource.data.updatedAt == request.time;
+            && request.resource.data.updatedAt == request.time
+            && auditedNow(classId, request.resource.data.auditId, 'evaluation.moderate', cycleId)
+            && getAfter(auditPath(classId, request.resource.data.auditId)).data.target == evalId;
+          allow delete: if false;
         }
 
         match /staffGrades/{projectId} {

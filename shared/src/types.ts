@@ -195,6 +195,8 @@ interface ModerationDoc<T = TimestampLike> {
   hideImprovements: boolean
   reason: string
   moderatedBy: string
+  /** Registro da última mudança no histórico de auditoria. Ausente nas moderações antigas. */
+  auditId?: string
   updatedAt: T
 }
 

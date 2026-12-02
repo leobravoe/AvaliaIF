@@ -161,6 +161,14 @@ Próxima pendência: decidir se a moderação de comentários precisa de histór
 
 Próxima pendência: auditar a moderação de comentários (lacuna aberta em SEGURANCA).
 
+## Moderação com histórico (01/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Cada moderação de comentário grava um registro `evaluation.moderate` na auditoria, na mesma escrita, com o que ficou oculto e o motivo; `moderation/{evalId}` guarda `auditId`. As regras recusam moderação sem registro, registro sem moderação e registro de outra avaliação. O histórico da aba Publicação mostra "Comentário moderado". Fecha a lacuna aberta na segunda rodada de [SEGURANCA](SEGURANCA.md) | Teste falhando antes (gravação direta aceita) e passando depois: duas moderações deixam dois registros, gravação direta e vínculo forjado recusados, aluno e servidor de outra turma recusados; regras (53), unitários (46), typecheck e build. No navegador, com emuladores: moderação na aba Avaliações e registro "Pontos positivos ocultos. Motivo: …" no histórico |
+
+Próxima pendência: publicar as regras e conferir o console (itens abertos em "Acompanhamento das lacunas" de SEGURANCA).
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

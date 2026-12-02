@@ -208,7 +208,7 @@ Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualiz
 | `@grpc/grpc-js` vulnerável dentro de `@firebase/firestore` | Fechada em 01/12/2026: `overrides` do npm força a 1.14.7. `npm audit --omit=dev` sem vulnerabilidades. Retire o override quando o `firebase` passar a exigir uma versão corrigida |
 | Dependências de desenvolvimento (`firebase-tools`) | Parcial: `npm audit fix` sem `--force` aplicado. Restam `@opentelemetry/core`, `glob`, `minimatch`, `tar` e `uuid`, cuja correção exige trocar a versão do `firebase-tools`; não chegam ao site, que é estático |
 | Actions fixadas por tag | Fechada em 01/12/2026: `setup-node`, `setup-java`, `configure-pages`, `upload-pages-artifact` e `deploy-pages` fixadas por SHA da mesma versão maior, com a tag em comentário |
-| Moderação sem histórico | Aberta |
+| Moderação sem histórico | Fechada em 01/12/2026: cada moderação grava `evaluation.moderate` na auditoria, na mesma escrita, e `moderation/{evalId}.auditId` aponta para o registro; as regras exigem o vínculo nos dois sentidos. O histórico da aba Publicação mostra o que ficou oculto e o motivo |
 | CSP | Aberta: depende de validar o login real do Google na homologação |
 | Limite de requisições | Aceita: o plano Spark não tem servidor para aplicá-lo |
 | Domínio do Google Workspace (`hd`) | Aceita: o token do Firebase não traz o claim; o e-mail verificado exige acesso à caixa institucional |
