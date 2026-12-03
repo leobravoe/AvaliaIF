@@ -58,7 +58,8 @@ const StudentCycleView = ({ turma, cycle, projects, assignments, evaluations, em
         {cycle.status === 'open' && now < cycle.startAt.toMillis() && <div className="mt-3"><Alert tone="info">As avaliações abrem em {formatDateTime(cycle.startAt)}.</Alert></div>}
         {cycle.status === 'open' && now >= cycle.endAt.toMillis() && <div className="mt-3"><Alert tone="pending">O prazo terminou. Converse com o servidor responsável se houver pendências.</Alert></div>}
       </Card>
-      <ul className="space-y-3">
+      {/* O layout depende da largura da lista, não do texto: todos os cartões ficam lado a lado ou todos empilhados. */}
+      <ul className="@container space-y-3">
         {projects.map((project) => {
           const assignment = byProject.get(project.id)
           const evaluation = assignment ? evaluationOf.get(assignment.id) : undefined
@@ -71,13 +72,13 @@ const StudentCycleView = ({ turma, cycle, projects, assignments, evaluations, em
           else if (assignment) status = { label: 'Avaliação pendente', tone: 'pending', icon: CircleDashed }
           const Icon = status.icon
           return (
-            <li key={project.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
+            <li key={project.id} className="grid grid-cols-1 gap-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200 @2xl:grid-cols-[minmax(0,1fr)_auto] @2xl:items-center">
               <div className="min-w-0">
                 <p className="font-semibold">{project.title}</p>
                 <p className="text-sm text-slate-600">{[project.teamName, projectCategory(project)].filter(Boolean).join(' · ')}</p>
                 {project.memberNames.length > 0 && <p className="text-sm text-slate-600"><span className="font-medium">Integrantes:</span> {project.memberNames.join(', ')}</p>}
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3 @2xl:justify-end">
                 <Badge tone={status.tone}><Icon className="size-3.5" aria-hidden />{status.label}</Badge>
                 {assignment?.status === 'pending' && (
                   <StudentLink nav={nav} target={{ screen: 'evaluate', projectId: project.id }} className={buttonClass(evaluation?.status === 'submitted' ? 'secondary' : 'primary', 'min-h-9')}>
