@@ -51,6 +51,7 @@ import {
   getClass,
   updateClass,
   setClassEditors,
+  leaveClass,
   listAuditLogs,
   listOwnClasses,
   relaxRequirement,
@@ -217,6 +218,30 @@ describe('co-servidores', () => {
     await setClassEditors(staff.db, staff, classId, [])
     await assertFails(getDoc(doc(colleague.db, 'classes', classId)))
     await assertFails(getDocs(collection(colleague.db, 'classes', classId, 'cycles')))
+  })
+
+  it('o co-servidor deixa a turma sozinho, retirando só o próprio e-mail', async () => {
+    const { classId } = await seedClass(staff, { open: false })
+    const colleague = person(env, 'staff3', 'colega@ifsc.edu.br')
+    const third = person(env, 'staff4', 'terceiro@ifsc.edu.br')
+    await setClassEditors(staff.db, staff, classId, ['colega@ifsc.edu.br', 'terceiro@ifsc.edu.br'])
+    const ref = doc(colleague.db, 'classes', classId)
+    // Não retira outro co-servidor, não troca a lista e não muda outro campo junto com a saída.
+    await assertFails(updateDoc(ref, { editorEmails: ['colega@ifsc.edu.br'], updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(ref, { editorEmails: ['outro@ifsc.edu.br'], updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(ref, { editorEmails: ['terceiro@ifsc.edu.br'], description: 'Saindo', updatedAt: serverTimestamp() }))
+    await assertFails(updateDoc(ref, { editorEmails: [], updatedAt: serverTimestamp() }))
+    // Outro servidor, de fora, não usa a saída para mexer na turma.
+    await assertFails(updateDoc(doc(otherStaff.db, 'classes', classId), { editorEmails: ['colega@ifsc.edu.br'], updatedAt: serverTimestamp() }))
+    // O dono não "deixa" a própria turma.
+    await expect(leaveClass(staff.db, staff, classId)).rejects.toThrow('Só um co-servidor')
+
+    await assertSucceeds(leaveClass(colleague.db, colleague, classId))
+    expect((await getClass(staff.db, classId)).editorEmails).toEqual(['terceiro@ifsc.edu.br'])
+    await assertFails(getDoc(doc(colleague.db, 'classes', classId)))
+    // Fora da lista, não volta sozinho.
+    await assertFails(updateDoc(doc(colleague.db, 'classes', classId), { editorEmails: ['terceiro@ifsc.edu.br', 'colega@ifsc.edu.br'], updatedAt: serverTimestamp() }))
+    expect((await listOwnClasses(third.db, third)).map((item) => item.id)).toEqual([classId])
   })
 
   it('recusa e-mails de aluno, de outro domínio, do próprio dono e listas grandes', async () => {
@@ -981,7 +1006,7 @@ describe('resultados abertos à turma', () => {
 
   it('colegas veem e comparam todos os projetos; nota acadêmica e avaliadores ficam de fora', async () => {
     const { classId, cycleId } = await finish({ resultsVisibility: 'open', showRanking: true, academicComposition: { enabled: true, peerWeight: 0.5, publishToStudents: true } })
-    await saveStaffGrade(staff.db, classId, cycleId, 'p2', 9.5, '')
+    await saveStaffGrade(staff.db, staff, classId, cycleId, 'p2', 9.5, '')
     const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
     const s = student(1)
     const view = await loadPublishedResults(s.db, s, classId, cycleId, publicationId)
@@ -1036,27 +1061,42 @@ describe('nota do servidor depois da publicação', () => {
     const { classId, cycleId } = await seedClass(staff, { settings: { academicComposition: { enabled: true, peerWeight: 0.5, publishToStudents: true } } })
     for (let n = 1; n <= 30; n += 1) await submitAll(n, classId, cycleId)
     // Com o ciclo aberto ou encerrado, o servidor registra a nota normalmente.
-    await assertSucceeds(saveStaffGrade(staff.db, classId, cycleId, 'p1', 7, ''))
+    await assertSucceeds(saveStaffGrade(staff.db, staff, classId, cycleId, 'p1', 7, ''))
     await closeCycle(staff.db, staff, classId, cycleId)
-    await assertSucceeds(saveStaffGrade(staff.db, classId, cycleId, 'p1', 8, ''))
+    await assertSucceeds(saveStaffGrade(staff.db, staff, classId, cycleId, 'p1', 8, ''))
     await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
     await setClassEditors(staff.db, staff, classId, ['colega@ifsc.edu.br'])
     const colleague = person(env, 'colega', 'colega@ifsc.edu.br')
     // Publicado: nem o dono nem o co-servidor trocam a nota em silêncio.
-    await assertFails(saveStaffGrade(colleague.db, classId, cycleId, 'p1', 2, ''))
-    await assertFails(saveStaffGrade(staff.db, classId, cycleId, 'p1', 2, ''))
-    await assertFails(saveStaffGrade(staff.db, classId, cycleId, 'p3', 2, ''))
+    await assertFails(saveStaffGrade(colleague.db, colleague, classId, cycleId, 'p1', 2, ''))
+    await assertFails(saveStaffGrade(staff.db, staff, classId, cycleId, 'p1', 2, ''))
+    await assertFails(saveStaffGrade(staff.db, staff, classId, cycleId, 'p3', 2, ''))
     // Revogação justificada (auditada) devolve o ciclo a "encerrado" e libera a correção.
     await revokePublication(staff.db, staff, classId, cycleId, 'Correção da nota do servidor')
-    await assertSucceeds(saveStaffGrade(colleague.db, classId, cycleId, 'p1', 9, ''))
+    await assertSucceeds(saveStaffGrade(colleague.db, colleague, classId, cycleId, 'p1', 9, ''))
     const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: 'Nota corrigida' })
     await archiveCycle(staff.db, staff, classId, cycleId, 'Fim do semestre')
-    await assertFails(saveStaffGrade(colleague.db, classId, cycleId, 'p1', 2, ''))
+    await assertFails(saveStaffGrade(colleague.db, colleague, classId, cycleId, 'p1', 2, ''))
     // A nota guardada é a da última publicação.
     const grade = (await getDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId, 'staffGrades', 'p1'))).data()
     expect(grade?.grade).toBe(9)
     const s = student(1)
     expect((await loadPublishedResults(s.db, s, classId, cycleId, publicationId)).results[0]?.academic?.staffScore).toBe(9)
+  })
+
+  it('registra quem gravou a nota e recusa autor forjado', async () => {
+    const { classId, cycleId } = await seedClass(staff, { settings: { academicComposition: { enabled: true, peerWeight: 0.5, publishToStudents: true } } })
+    await setClassEditors(staff.db, staff, classId, ['colega@ifsc.edu.br'])
+    const colleague = person(env, 'colega', 'colega@ifsc.edu.br')
+    await assertSucceeds(saveStaffGrade(colleague.db, colleague, classId, cycleId, 'p1', 7, ''))
+    const saved = (await getDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId, 'staffGrades', 'p1'))).data()
+    expect(saved?.updatedBy).toBe('colega')
+    expect(saved?.updatedByEmail).toBe('colega@ifsc.edu.br')
+    const ref = doc(colleague.db, 'classes', classId, 'cycles', cycleId, 'staffGrades', 'p1')
+    // Sem autor, com o autor de outro servidor ou com e-mail diferente do token: recusado.
+    await assertFails(setDoc(ref, { grade: 6, comment: '', updatedAt: serverTimestamp() }))
+    await assertFails(setDoc(ref, { grade: 6, comment: '', updatedAt: serverTimestamp(), updatedBy: staff.uid, updatedByEmail: staff.email }))
+    await assertFails(setDoc(ref, { grade: 6, comment: '', updatedAt: serverTimestamp(), updatedBy: 'colega', updatedByEmail: staff.email }))
   })
 })
 

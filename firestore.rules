@@ -203,12 +203,22 @@ service cloud.firestore {
         && request.resource.data.ownerEmail == myEmail()
         && request.resource.data.status == 'active'
         && request.resource.data.createdAt == request.time;
-      // O dono altera tudo, inclusive co-servidores e arquivamento; co-servidores, só os dados da turma.
+      // Saída própria: o co-servidor retira só o próprio e-mail da lista, sem mudar mais nada.
+      function leavesAsEditor() {
+        return myEmail() in editorsOf(resource.data)
+          && onlyChanged(['editorEmails', 'updatedAt'])
+          && editorsOf(request.resource.data).size() == editorsOf(resource.data).size() - 1
+          && editorsOf(request.resource.data).toSet() == editorsOf(resource.data).toSet().difference([myEmail()].toSet());
+      }
+
+      // O dono altera tudo, inclusive co-servidores e arquivamento; co-servidores, só os dados da
+      // turma, ou retiram a si mesmos da lista.
       allow update: if canManage() && validClass()
         && unchanged(['ownerUid', 'ownerEmail', 'createdAt'])
         && (resource.data.ownerUid == request.auth.uid
             || (editorsOf(request.resource.data) == editorsOf(resource.data)
-                && request.resource.data.status == resource.data.status));
+                && request.resource.data.status == resource.data.status)
+            || leavesAsEditor());
       allow delete: if false;
 
       // ----- Matrículas: id do documento = e-mail normalizado do aluno -----
@@ -778,12 +788,14 @@ service cloud.firestore {
         }
 
         // Nota do servidor: fixa a partir da publicação. Para corrigi-la, a publicação é revogada
-        // com justificativa (auditada) e publicada de novo (SEG-06).
+        // com justificativa (auditada) e publicada de novo (SEG-06). Cada gravação guarda quem gravou.
         match /staffGrades/{projectId} {
           allow read: if isOwner(classId);
           allow write: if isOwner(classId)
             && cycleData(classId, cycleId).status in ['open', 'editing', 'closed']
-            && request.resource.data.keys().hasOnly(['grade', 'comment', 'updatedAt'])
+            && request.resource.data.keys().hasOnly(['grade', 'comment', 'updatedAt', 'updatedBy', 'updatedByEmail'])
+            && request.resource.data.updatedBy == request.auth.uid
+            && request.resource.data.updatedByEmail == myEmail()
             && (request.resource.data.grade == null
                 || (request.resource.data.grade is number && request.resource.data.grade >= 0
                     && request.resource.data.grade <= cycleData(classId, cycleId).settings.scoreScale))
