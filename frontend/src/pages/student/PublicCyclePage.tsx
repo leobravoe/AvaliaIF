@@ -48,7 +48,9 @@ const PublicCyclePage = () => {
             <li key={project.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
               <div className="min-w-0">
                 <p className="font-semibold">{project.title}</p>
-                <p className="text-sm text-slate-600">{project.teamName}{' · '}{projectCategory(project)}</p>
+                <p className="text-sm text-slate-600">{[project.teamName, projectCategory(project)].filter(Boolean).join(' · ')}</p>
+                {/* Cópias públicas gravadas antes de 02/12/2026 não têm os nomes. */}
+                {(project.memberNames?.length ?? 0) > 0 && <p className="text-sm text-slate-600"><span className="font-medium">Integrantes:</span> {project.memberNames!.join(', ')}</p>}
               </div>
               <div className="flex items-center gap-3">
                 <Badge tone={done ? 'success' : 'neutral'}>{done ? <CheckCircle2 className="size-3.5" aria-hidden /> : <CircleDashed className="size-3.5" aria-hidden />}{done ? 'Avaliado' : 'Não avaliado'}</Badge>

@@ -210,6 +210,8 @@ Próxima pendência: homologar o ciclo completo com contas reais.
 | --- | --- |
 | A tela de avaliação mostra "Integrantes: …" abaixo da equipe e da categoria, para o aluno da turma, a visão do aluno do servidor e o público geral. `publicProjects` passa a levar `memberNames` (até 20, nas regras), sem as entradas em que o projeto guardou o e-mail no lugar do nome. Decisão registrada em [DECISIONS](DECISIONS.md) | `test:rules` (57 de 57), com dois testes: a cópia pública traz os nomes da equipe e descarta um e-mail guardado como nome, sem nenhum `@`. `test:unit` (53) e typecheck. No navegador, com emuladores: aluno da turma no computador e aluno de fora (público geral) em 375 px veem os seis nomes, sem rolagem lateral |
 
+| As listas de projetos do ciclo (aluno da turma e público geral) também mostram "Integrantes: …" abaixo da equipe e da categoria; projeto sem equipe deixa de exibir "· Projetos" com o ponto sobrando | Typecheck. No navegador, com emuladores: lista da turma no computador e lista do público geral em 375 px com os nomes de cada projeto, projeto sem equipe só com a categoria, sem rolagem lateral |
+
 Ciclos já abertos só passam a mostrar os nomes ao público geral depois de uma reabertura, porque a cópia pública é gravada nesse momento. Regras publicadas antes do merge, porque o front-end passa a enviar `memberNames` na cópia pública.
 
 Próxima pendência: homologar o ciclo completo com contas reais.
