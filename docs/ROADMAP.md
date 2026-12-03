@@ -239,6 +239,18 @@ Próxima pendência: homologar o ciclo completo com contas reais.
 
 Próxima pendência: homologar o ciclo completo com contas reais; na próxima rodada de pentest, executar as frentes novas do prompt.
 
+## Quinta rodada de pentest (03/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Rodada registrada em [SEGURANCA](SEGURANCA.md), a primeira com o prompt atualizado. **SEG-03 (média):** `projects`, lido por toda a turma, entregava os e-mails de todos os colegas. Agora só o servidor lê `projects`; a turma lê a cópia sem e-mails (`publicProjects`, gravada em toda abertura) e o aluno lê o próprio retrato em `participants` para saber qual é o seu projeto. A página do ciclo do servidor cria as cópias que faltam em ciclos já abertos | Sonda: o aluno 01 obtinha 29 e-mails de colegas. Teste novo falhando nas regras antigas (`Expected request to fail`) e passando nas novas, com painel sem `@`, retrato alheio negado, aluno removido e visitante negados e cópias criadas uma vez. No navegador, com emuladores e seed: painel do aluno, avaliação e "Visão do aluno" com "Seu projeto" na equipe certa, sem erros no console |
+| **SEG-04 (baixa, impacto operacional alto):** um ciclo com uns 10 projetos ou mais não abria, porque cada lote de atribuições lia projetos demais nas regras (limite de 20 acessos por lote). `chunkByKey` limita os lotes a 4 projetos distintos na abertura, na reabertura e na cópia dos projetos | Sonda: 8 projetos abriam e 11 falhavam; 10 equipes de 3 e 15 de 2 falhavam. Teste novo falhando com o agrupamento desligado e passando com ele: 15 equipes abrem (420 atribuições) e reabrem com um 16º projeto (450). Unitários do agrupamento |
+| Frentes novas do prompt sem achados: agregações `count()` negadas em nove consultas, regras sem padrão permissivo, cadeia de suprimentos, CI (zizmor), arquivos de agentes, transporte e bundle | `test:unit` (55), `test:rules` (60), typecheck, build, `npm audit --omit=dev` (0), `npm audit signatures`, `tls-pq.mjs` |
+
+Regras publicadas antes do merge, porque o painel do aluno passa a ler `publicProjects` e `participants`. Depois da publicação, abrir como servidor a página de cada ciclo já aberto para criar as cópias dos projetos.
+
+Próxima pendência: homologar o ciclo completo com contas reais.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

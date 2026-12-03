@@ -1,4 +1,4 @@
-import { MAX_CRITERIA, MAX_PROJECT_MEMBERS, WRITE_BATCH_LIMIT } from './constants.ts'
+import { MAX_CRITERIA, MAX_PROJECT_MEMBERS, PROJECTS_PER_RULES_BATCH, WRITE_BATCH_LIMIT } from './constants.ts'
 import { normalizeEmail } from './emails.ts'
 import type { Criterion, CycleCounters, CycleSettings, CycleStatus, RubricBand } from './types.ts'
 
@@ -192,6 +192,30 @@ const chunk = <T>(items: T[], size = WRITE_BATCH_LIMIT): T[][] => {
   return chunks
 }
 
+/**
+ * Divide escritas em lotes que tocam no máximo `maxKeys` chaves distintas (por exemplo, projetos
+ * que a regra de cada documento lê). Itens sem chave (`null`) não contam. A ordem é preservada;
+ * agrupe os itens pela chave antes para gerar menos lotes.
+ */
+const chunkByKey = <T>(items: T[], keyOf: (item: T) => string | null, maxKeys = PROJECTS_PER_RULES_BATCH, size = WRITE_BATCH_LIMIT): T[][] => {
+  const chunks: T[][] = []
+  let current: T[] = []
+  let keys = new Set<string>()
+  for (const item of items) {
+    const key = keyOf(item)
+    const opensKey = key !== null && !keys.has(key)
+    if (current.length >= size || (opensKey && keys.size >= maxKeys)) {
+      chunks.push(current)
+      current = []
+      keys = new Set()
+    }
+    current.push(item)
+    if (key !== null) keys.add(key)
+  }
+  if (current.length) chunks.push(current)
+  return chunks
+}
+
 type CyclePhase =
   | 'draft'
   | 'opening'
@@ -252,6 +276,7 @@ export {
   planOpening,
   planReopen,
   chunk,
+  chunkByKey,
   derivePhase,
   pendingCount,
   PHASE_LABELS,

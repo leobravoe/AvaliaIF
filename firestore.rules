@@ -536,7 +536,8 @@ service cloud.firestore {
 
         allow delete: if false;
 
-        // ----- Projetos: editáveis somente no rascunho -----
+        // ----- Projetos: editáveis somente no rascunho; só o servidor lê (guardam os e-mails dos
+        // integrantes). A turma lê a cópia sem e-mails em publicProjects (SEG-03). -----
         match /projects/{projectId} {
           function validProject() {
             let d = request.resource.data;
@@ -555,8 +556,7 @@ service cloud.firestore {
               && d.updatedAt == request.time;
           }
 
-          allow read: if isOwner(classId)
-            || (isActiveMember(classId) && studentVisibleStatus(cycleData(classId, cycleId).status));
+          allow read: if isOwner(classId);
           allow create: if isOwner(classId) && cycleData(classId, cycleId).status in ['draft', 'editing']
             && projectId.matches('[a-z0-9][a-z0-9-]{0,39}')
             && validProject() && request.resource.data.createdAt == request.time;
@@ -566,8 +566,9 @@ service cloud.firestore {
         }
 
         // ----- Retrato dos participantes, fixado na abertura (RN34) -----
+        // O aluno lê o próprio retrato (projectIds indica de que projetos participa, SEG-03).
         match /participants/{email} {
-          allow read: if isOwner(classId);
+          allow read: if isOwner(classId) || (isActiveMember(classId) && email == myEmail());
           allow create, update: if isOwner(classId)
             && cycleData(classId, cycleId).status == 'opening'
             && request.resource.data.keys().hasOnly(['email', 'name', 'studentNumber', 'projectIds', 'createdAt'])
@@ -688,19 +689,28 @@ service cloud.firestore {
           allow delete: if false;
         }
 
-        // ----- Cópia pública dos projetos (nomes dos integrantes, sem e-mails), gravada na abertura -----
+        // ----- Cópia dos projetos (nomes dos integrantes, sem e-mails), gravada na abertura -----
+        // Lida pela turma e, com a votação aberta, pelo público geral (SEG-03).
         match /publicProjects/{projectId} {
+          function validCopy() {
+            let d = request.resource.data;
+            return isOwner(classId)
+              && exists(/databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId)/projects/$(projectId))
+              && d.keys().hasOnly(['title', 'description', 'teamName', 'category', 'memberNames', 'imageUrl', 'repositoryUrl',
+                   'applicationUrl', 'videoUrl', 'instructions', 'order', 'updatedAt'])
+              && str(d.title, 1, 200)
+              && (!('memberNames' in d) || (d.memberNames is list && d.memberNames.size() <= 20))
+              && d.updatedAt == request.time;
+          }
+
           allow read: if isOwner(classId)
+            || (isActiveMember(classId) && studentVisibleStatus(cycleData(classId, cycleId).status))
             || (isStudent() && publicVotingOn(cycleData(classId, cycleId)) && studentVisibleStatus(cycleData(classId, cycleId).status));
-          allow create, update: if isOwner(classId)
-            && cycleData(classId, cycleId).status == 'opening'
-            && exists(/databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId)/projects/$(projectId))
-            && request.resource.data.keys().hasOnly(['title', 'description', 'teamName', 'category', 'memberNames', 'imageUrl', 'repositoryUrl',
-                 'applicationUrl', 'videoUrl', 'instructions', 'order', 'updatedAt'])
-            && str(request.resource.data.title, 1, 200)
-            && (!('memberNames' in request.resource.data)
-                || (request.resource.data.memberNames is list && request.resource.data.memberNames.size() <= 20))
-            && request.resource.data.updatedAt == request.time;
+          // Na abertura, grava e regrava. Depois, só cria a cópia que faltar (ciclos abertos antes do
+          // SEG-03); o conteúdo de uma cópia existente não muda com o ciclo aberto.
+          allow create: if validCopy()
+            && cycleData(classId, cycleId).status in ['opening', 'open', 'editing', 'closed', 'published', 'archived'];
+          allow update: if validCopy() && cycleData(classId, cycleId).status == 'opening';
           allow delete: if isOwner(classId) && cycleData(classId, cycleId).status in ['draft', 'opening', 'editing'];
         }
 

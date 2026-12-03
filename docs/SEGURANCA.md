@@ -322,6 +322,119 @@ Pesquisa feita depois do alerta da NSA, da CISA e do ONCD de 02/12/2026 sobre cr
   - **Injeção de template.** Os três workflows interpolavam `${{ github.ref }}`, `github.repository` e `github.sha` dentro de `run:`. Um nome de branch é texto de quem faz o push e pode conter `$(...)`. Como só quem tem escrita no repositório cria branches nele, e os forks rodam no próprio contexto, o impacto era baixo; ainda assim, os valores passam agora por `env:`.
   - **Evidência:** `uvx zizmor --offline .github/workflows` (zizmor 1.33.1) apontava 5 achados de alta severidade (`template-injection`) antes e nenhum depois. O efeito das permissões só se confirma no primeiro deploy da `main` depois do merge.
 
+## Rodada de 03/12/2026
+
+**Escopo:** sem foco definido, já com o prompt atualizado no mesmo dia. Desde a quarta rodada, mudaram os nomes dos integrantes em `publicProjects` (`memberNames`), as listas e prévias da interface, os vídeos e os workflows. A rodada fez a conferência campo a campo de `@` nos documentos lidos pela turma que ainda não tinham sido conferidos, testou as agregações e as regras que falham abertas, e passou pelas frentes novas do prompt: cadeia de suprimentos, CI, arquivos de agentes, transporte e bundle. Feita nos emuladores (`demo-avaliaif`), com dados fictícios; as verificações de transporte foram só handshakes e cabeçalhos.
+
+**Papéis:** servidor, alunos ativos de equipes diferentes, aluno removido (pela operação real `setMemberStatus`), visitante de fora da turma e um ciclo de 30 alunos com 8 a 25 projetos.
+
+**Bateria base antes da rodada:** typecheck e build verdes, `test:unit` (53), `test:rules` (57) e `npm audit --omit=dev` sem vulnerabilidades. Depois da rodada: `test:unit` (55) e `test:rules` (60).
+
+### Mapa de ataque
+
+| Classe (OWASP API 2023 / Top 10 2025) | Onde no AvaliaIF | Resultado |
+| --- | --- | --- |
+| API3 BOPLA / decisão de 01/12: e-mail de aluno em documento compartilhado | `projects`, lido por toda a turma, conferido campo a campo | **SEG-03, corrigido** |
+| A10:2025 Condições excepcionais: limite de acessos das regras | abertura e reabertura com 8, 10, 11, 14, 15, 16 e 25 projetos; cópia dos projetos | **SEG-04, corrigido** |
+| API1 BOLA / agregações | `count()` sem filtro em `assignments`, `evaluations`, `participants`, `members` (grupo), `publicEvaluations`, `projects`, `cycles` e `auditLogs`, por aluno e por visitante; `count()` das atribuições de um colega | Negado nos nove casos |
+| A10:2025 Falhar aberto | `get(campo, padrão)` com padrão permissivo, `exists()` de documento ausente, `match /{document=**}` | Sem achado: os padrões (`editorEmails` vazio, cor `branco`, `showOtherComments` igual ao do ciclo) não liberam acesso, e não há curinga recursivo além da consulta de grupo de `members`, restrita ao próprio e-mail |
+| A01 / papéis | aluno removido e visitante lendo `projects` e a cópia sem votação pública | Negado |
+| A03:2025 Cadeia de suprimentos | `npm audit signatures` (849 assinaturas e 140 atestações verificadas), scripts de instalação (`@firebase/util`, `core-js`, `protobufjs`, os mesmos da conferência anterior), pacotes RSC ausentes, Vite 8.4.0 | Sem achado |
+| A08 Integridade de CI | `zizmor --offline` | Sem achados (corrigidos no PR #15) |
+| Agentes de IA | `AGENTS.md`, `CLAUDE.md`, `.claude/`, nada sensível versionado, busca de caracteres invisíveis no repositório | Sem achado (ver pistas) |
+| Transporte | `tls-pq.mjs` e cabeçalhos do site | Igual a 03/12: `X25519MLKEM768` nos oito hosts; sem HSTS (provedor) |
+| Bundle publicado | `frontend/dist`: sourcemaps, token de depuração do App Check, e-mails | Sem achado (ver pistas) |
+
+### SEG-03
+
+**E-mails de todos os alunos da turma expostos em `projects`**
+
+| | |
+| --- | --- |
+| Severidade | Média |
+| CWE / OWASP | CWE-359 (exposição de informação pessoal privada), CWE-200; API3:2023 Broken Object Property Level Authorization; A01:2025 |
+| Afetados | `firestore.rules` (`projects`, `participants`, `publicProjects`); `operations.ts` (`syncPublicProjects`, `listStudentProjects`, `backfillProjectCopies`); `StudentCyclePage`, `StudentCycleView`, `StudentScreen`, `CyclePage` |
+| Teste | `tests/security/rules.test.ts`, bloco "e-mails dos integrantes nos projetos" |
+
+**Causa raiz.** O documento do projeto guarda `memberEmails` (e, quando o aluno não tem nome cadastrado, o e-mail também em `memberNames`). As regras liberavam `projects` a todo aluno ativo da turma, porque o painel do aluno listava os projetos e marcava o próprio com `memberEmails.includes(eu)`. A decisão de 01/12 veda e-mail de aluno em documento lido por mais de uma pessoa, mas `projects` não estava na lista conferida (ciclo, `publicProjects`, `board`, `overview`).
+
+**Exploração.** Qualquer aluno da turma lista os projetos do ciclo e obtém o e-mail institucional de todos os colegas que integram uma equipe, com a composição de cada equipe. É o rol de e-mails que as regras escondem em `members`, onde cada aluno só lê a própria matrícula.
+
+**Evidência de vazamento (antes).** Sonda com o aluno 01 da turma fictícia:
+
+```text
+P1 aluno01 lê projects: e-mails de colegas       29
+P1 exemplo                                       [ 'aluno13@aluno.ifsc.edu.br', 'aluno14@aluno.ifsc.edu.br' ]
+P1 aluno01 lê members/aluno20                    NEGADO
+```
+
+Com as regras antigas, o teste novo falhou com `Expected request to fail, but it succeeded.` na leitura de `projects` pelo aluno.
+
+**Correção.**
+
+- `projects` passa a ser lido só pelo servidor (dono e co-servidores). As regras continuam consultando `memberEmails` com `get()` para impedir a avaliação do próprio projeto.
+- A cópia sem e-mails (`publicProjects`) é gravada em toda abertura e reabertura, e não só com a votação do público geral. Os alunos ativos da turma a leem; com a votação aberta, o público geral também. O e-mail guardado no lugar de um nome não entra na cópia.
+- O aluno lê o próprio documento de `participants`, cujo `projectIds` indica de que projetos participa. O painel marca "Seu projeto" por ele.
+- **Ciclos antigos:** depois da abertura, as regras só permitem *criar* a cópia que faltar, nunca alterá-la com o ciclo aberto. A página do ciclo do servidor chama `backfillProjectCopies` ao abrir e cria as que faltam.
+
+**Evidência de não vazamento (depois).** O aluno 01 recebe negado em `projects` (lista e id) e no retrato de um colega. O painel dele é montado com cinco cópias sem nenhum `@`, e `ownProjectIds` vale `['p1']`. Aluno removido e visitante sem votação pública não leem a cópia. Num ciclo sem cópias, o servidor cria as cinco, e uma segunda chamada cria zero. A cópia existente não aceita alteração com o ciclo aberto, e o aluno não grava cópias. No navegador, com os emuladores e o seed, o painel do aluno 01, a tela de avaliação e a "Visão do aluno" do servidor mostram os projetos, os integrantes e "Seu projeto — avaliação dispensada" na equipe certa, sem erros no console.
+
+**Resíduo aceito.** A cópia mostra os nomes dos integrantes, por decisão de 02/12. **Implantação:** até o servidor abrir a página de um ciclo já aberto, os alunos dele não veem a lista de projetos, porque a cópia ainda não existe.
+
+### SEG-04
+
+**Ciclo com uns 10 projetos ou mais não abria**
+
+| | |
+| --- | --- |
+| Severidade | Baixa (sem perda de sigilo ou integridade; impacto operacional alto) |
+| CWE / OWASP | CWE-703 (tratamento inadequado de condições excepcionais); A10:2025 Mishandling of Exceptional Conditions |
+| Afetados | `operations.ts` (`openCycle`, `reopenEditedCycle`, `syncPublicProjects`); `shared/src/cycle.ts` (`chunkByKey`); `shared/src/constants.ts` (`PROJECTS_PER_RULES_BATCH`) |
+| Teste | `tests/security/rules.test.ts`, bloco "abertura com muitos projetos"; `tests/unit/shared.test.ts`, bloco "lotes por projeto (SEG-04)" |
+
+**Causa raiz.** A abertura grava participantes e atribuições em lotes de até 450 operações. A regra de cada atribuição lê o projeto (`exists()` e `get()`), e as regras aceitam 20 acessos a documentos por lote. Com as atribuições de muitos projetos no mesmo lote, o limite estourava e o lote inteiro era recusado. A suíte usava só 5 projetos e não pegava o caso.
+
+**Exploração.** Não há atacante: o servidor de uma turma com equipes pequenas, ou com projetos individuais, simplesmente não consegue abrir o ciclo. A mensagem é um `permission-denied` genérico.
+
+**Evidência (antes).** Sonda com 30 alunos:
+
+```text
+P4 abrir 8 projetos      OK 210
+P4 abrir 11 projetos     FALHOU permission-denied: evaluation error at L571:36 for 'create'
+P5 10 equipes de 3       FALHOU permission-denied
+P5 15 equipes de 2       FALHOU permission-denied
+```
+
+Com o agrupamento desligado, o teste novo falhou com `7 PERMISSION_DENIED`.
+
+**Correção.** `chunkByKey` monta lotes com no máximo 4 projetos distintos (`PROJECTS_PER_RULES_BATCH`). A abertura ordena as atribuições por projeto antes de dividir; a reabertura e a cópia dos projetos usam o mesmo agrupamento.
+
+**Evidência (depois).** Um ciclo de 30 alunos em 15 equipes de 2 abre com 420 atribuições e as 15 cópias, e reabre com um 16º projeto (450 atribuições). Os testes unitários conferem o limite de chaves por lote, a ordem e o tamanho máximo.
+
+**Resíduo aceito.** Mais lotes por abertura: uma turma com 30 projetos individuais faz cerca de 8 lotes de atribuições, em vez de 2.
+
+### Pistas descartadas
+
+- **Aluno removido lendo `projects`:** a primeira sonda tentou remover o aluno por `importMembers`, que não muda a situação de quem já está na turma. Com `setMemberStatus`, a leitura foi negada.
+- **Caracteres invisíveis:** a busca encontrou só o BOM (`U+FEFF`) que o código remove das colagens e põe no CSV exportado, de propósito (`shared/src/emails.ts`, `shared/src/projects.ts`, `frontend/src/utils/exporters.ts`).
+- **E-mails no bundle:** `ana.souza@…` e `bruno.lima@…` são exemplos fictícios do placeholder da importação de alunos (`ClassPage.tsx`).
+
+### Lacunas residuais
+
+Sem lacunas novas além do aviso de implantação do SEG-03. As anteriores continuam em "Acompanhamento das lacunas".
+
+### Como reproduzir
+
+```powershell
+npm run test:rules
+```
+
+```powershell
+npm run test:unit
+```
+
+Os blocos "e-mails dos integrantes nos projetos" e "abertura com muitos projetos" de `tests/security/rules.test.ts` cobrem o SEG-03 e o SEG-04; "lotes por projeto (SEG-04)" de `tests/unit/shared.test.ts` cobre o agrupamento.
+
 ## Acompanhamento das lacunas
 
 Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualize a linha e registre no ROADMAP.
@@ -336,7 +449,7 @@ Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualiz
 | Limite de requisições | Aceita: o plano Spark não tem servidor para aplicá-lo |
 | Domínio do Google Workspace (`hd`) | Aceita: o token do Firebase não traz o claim; o e-mail verificado exige acesso à caixa institucional |
 | Console do Firebase e do Google Cloud | Conferida em 02/12/2026. Provedores: só Google. Ações do usuário: proteção contra enumeração de e-mails ligada. Domínios autorizados: `localhost`, `avaliaif-516321.firebaseapp.com`, `leobravoe.github.io` e `avaliaif-516321.web.app` (padrão, o console não permite remover; sem Hosting, nada é servido nele). API key "Browser key": restrita aos referenciadores `https://leobravoe.github.io/*` e `https://avaliaif-516321.firebaseapp.com/*` e às APIs Identity Toolkit, Token Service e Cloud Firestore (antes: sem restrição de site e 25 APIs). App Check: adiado para depois da homologação; se adotado, reincluir a Firebase App Check API na chave |
-| Regras em produção | Aberta: `npx firebase deploy --only firestore` pelo responsável |
+| Regras em produção | Aberta: `npx firebase deploy --only firestore` pelo responsável. Com o SEG-03, depois de publicar, abrir a página de cada ciclo já aberto como servidor para criar as cópias dos projetos |
 | Criptografia pós-quântica no transporte | Do provedor. Em 03/12/2026, troca de chaves X25519MLKEM768 em todos os hosts do app; certificados e tokens ainda clássicos. Repetir `tls-pq.mjs` a cada rodada |
 | HSTS e cabeçalhos no GitHub Pages | Aceita: o Pages não permite cabeçalhos; HTTPS por redirecionamento 301 e "Enforce HTTPS" |
 | TLS 1.0 e 1.1 nos serviços do Google | Do provedor: aceitos para clientes antigos; navegadores atuais não os negociam |

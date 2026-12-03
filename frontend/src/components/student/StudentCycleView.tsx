@@ -1,5 +1,5 @@
 import { CheckCircle2, ChevronDown, CircleDashed, MinusCircle, PencilLine } from 'lucide-react'
-import { type ClassDoc, type CycleDoc, type ProjectDoc, normalizeEmail, projectCategory } from '@avaliaif/shared'
+import { type ClassDoc, type CycleDoc, type PublicProjectDoc, projectCategory } from '@avaliaif/shared'
 import type { Timestamp } from 'firebase/firestore'
 import { PageHeader } from '../layout/Shell.tsx'
 import { Alert, Badge, Card, ProgressBar, buttonClass, type Tone } from '../ui/index.tsx'
@@ -10,18 +10,19 @@ import { EvaluationGuide, ResultsGuide } from './StudentGuides.tsx'
 interface StudentCycleViewProps {
   turma: ClassDoc<Timestamp>
   cycle: CycleDoc<Timestamp>
-  projects: Array<ProjectDoc<Timestamp> & { id: string }>
+  /** Cópia dos projetos, sem e-mails dos integrantes (SEG-03). */
+  projects: Array<PublicProjectDoc<Timestamp> & { id: string }>
+  /** Projetos de que o aluno participa. */
+  ownProjectIds: string[]
   /** Atribuições do aluno (id, projeto e situação). */
   assignments: Array<{ id: string; projectId: string; status: 'pending' | 'waived' }>
   /** Avaliações do aluno, pelo id da atribuição. */
   evaluations: Array<{ id: string; status: 'draft' | 'submitted' }>
-  email: string
   nav: StudentNav
 }
 
 /** Painel do ciclo como o aluno o vê: progresso, prazo, projetos e acesso aos resultados. */
-const StudentCycleView = ({ turma, cycle, projects, assignments, evaluations, email, nav }: StudentCycleViewProps) => {
-  const me = normalizeEmail(email)
+const StudentCycleView = ({ turma, cycle, projects, ownProjectIds, assignments, evaluations, nav }: StudentCycleViewProps) => {
   const byProject = new Map(assignments.map((item) => [item.projectId, item]))
   const evaluationOf = new Map(evaluations.map((item) => [item.id, item]))
   const required = assignments.filter((item) => item.status === 'pending')
@@ -63,7 +64,7 @@ const StudentCycleView = ({ turma, cycle, projects, assignments, evaluations, em
         {projects.map((project) => {
           const assignment = byProject.get(project.id)
           const evaluation = assignment ? evaluationOf.get(assignment.id) : undefined
-          const own = project.memberEmails.includes(me)
+          const own = ownProjectIds.includes(project.id)
           let status: { label: string; tone: Tone; icon: typeof MinusCircle } = { label: 'Não atribuído', tone: 'neutral', icon: MinusCircle }
           if (own && !assignment) status = { label: 'Seu projeto — avaliação dispensada', tone: 'neutral', icon: MinusCircle }
           else if (assignment?.status === 'waived') status = { label: 'Avaliação dispensada', tone: 'neutral', icon: MinusCircle }
@@ -76,7 +77,7 @@ const StudentCycleView = ({ turma, cycle, projects, assignments, evaluations, em
               <div className="min-w-0">
                 <p className="font-semibold">{project.title}</p>
                 <p className="text-sm text-slate-600">{[project.teamName, projectCategory(project)].filter(Boolean).join(' · ')}</p>
-                {project.memberNames.length > 0 && <p className="text-sm text-slate-600"><span className="font-medium">Integrantes:</span> {project.memberNames.join(', ')}</p>}
+                {project.memberNames?.length ? <p className="text-sm text-slate-600"><span className="font-medium">Integrantes:</span> {project.memberNames.join(', ')}</p> : null}
               </div>
               <div className="flex flex-wrap items-center gap-3 @2xl:justify-end">
                 <Badge tone={status.tone}><Icon className="size-3.5" aria-hidden />{status.label}</Badge>

@@ -53,9 +53,11 @@ import {
   STUDENT_VISIBLE_CYCLE_STATUSES,
   DEFAULT_PROJECT_CATEGORY,
   projectCategory,
+  PROJECTS_PER_RULES_BATCH,
   WRITE_BATCH_LIMIT,
   buildPublication,
   chunk,
+  chunkByKey,
   computeReviewByAudience,
   criteriaIndex,
   isStaffEmail,
@@ -75,6 +77,11 @@ interface Actor {
 
 type WithId<T> = T & { id: string }
 type BatchOperation = (batch: ReturnType<typeof writeBatch>) => void
+/** Operação de lote com a chave (projeto) que a regra do documento lê; `null` quando não lê nenhum. */
+interface KeyedOperation {
+  key: string | null
+  apply: BatchOperation
+}
 
 class OperationError extends Error {
   readonly details: string[]
@@ -360,6 +367,21 @@ const listProjects = async (db: Firestore, classId: string, cycleId: string) => 
   return snapshot.docs.map((item) => withId<ProjectDoc<Timestamp>>(item)).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, 'pt-BR'))
 }
 
+/**
+ * Projetos do ciclo como o aluno da turma os vê: a cópia sem e-mails (SEG-03), com os projetos de
+ * que ele participa, pelo próprio retrato em `participants`.
+ */
+const listStudentProjects = async (db: Firestore, actor: Actor, classId: string, cycleId: string) => {
+  const [copies, me] = await Promise.all([
+    getDocs(cycleCollection(db, classId, cycleId, 'publicProjects')),
+    getDoc(doc(db, 'classes', classId, 'cycles', cycleId, 'participants', normalizeEmail(actor.email))),
+  ])
+  return {
+    projects: copies.docs.map((item) => withId<PublicProjectDoc<Timestamp>>(item)).sort((a, b) => a.order - b.order || a.title.localeCompare(b.title, 'pt-BR')),
+    ownProjectIds: me.exists() ? (me.data() as ParticipantDoc<Timestamp>).projectIds : [],
+  }
+}
+
 type ProjectInput = Omit<ProjectDoc, 'createdAt' | 'updatedAt'>
 
 const saveProject = async (db: Firestore, classId: string, cycleId: string, projectId: string | null, input: ProjectInput) => {
@@ -495,37 +517,61 @@ interface OpenOptions {
  * "open" com o total esperado e auditoria. Repetir após uma interrupção não duplica atribuições.
  */
 /**
- * Mantém a cópia pública dos projetos (com os nomes dos integrantes, sem e-mails) quando o ciclo aceita votos do
- * público geral; sem essa opção, remove a cópia. Executada com o ciclo em "opening".
+ * Mantém a cópia dos projetos sem e-mails (`publicProjects`), lida pelos alunos da turma e, com a
+ * votação aberta, pelo público geral. Os alunos não leem `projects`, que guarda os e-mails dos
+ * integrantes (SEG-03). Executada com o ciclo em "opening"; os lotes são agrupados por projeto,
+ * porque a regra de cada cópia confere o projeto (SEG-04).
  */
-const syncPublicProjects = async (db: Firestore, classId: string, cycleId: string, publicVoting: boolean) => {
+const syncPublicProjects = async (db: Firestore, classId: string, cycleId: string) => {
   const projects = await listProjects(db, classId, cycleId)
   const existing = await getDocs(cycleCollection(db, classId, cycleId, 'publicProjects'))
-  const keep = new Set(publicVoting ? projects.map((project) => project.id) : [])
-  const operations: BatchOperation[] = [
-    ...existing.docs.filter((item) => !keep.has(item.id)).map((item): BatchOperation => (batch) => batch.delete(item.ref)),
-    ...(publicVoting ? projects : []).map((project): BatchOperation => (batch) =>
-      batch.set(doc(db, 'classes', classId, 'cycles', cycleId, 'publicProjects', project.id), {
-        title: project.title,
-        description: project.description,
-        teamName: project.teamName,
-        category: projectCategory(project),
-        // Sem nome cadastrado, o projeto guarda o e-mail no lugar; esse não entra na cópia pública.
-        memberNames: project.memberNames.filter((name) => name && !name.includes('@')),
-        imageUrl: project.imageUrl,
-        repositoryUrl: project.repositoryUrl,
-        applicationUrl: project.applicationUrl,
-        videoUrl: project.videoUrl,
-        instructions: project.instructions,
-        order: project.order,
-        updatedAt: serverTimestamp(),
-      })),
+  const keep = new Set(projects.map((project) => project.id))
+  const operations: KeyedOperation[] = [
+    ...existing.docs.filter((item) => !keep.has(item.id)).map((item): KeyedOperation => ({ key: null, apply: (batch) => batch.delete(item.ref) })),
+    ...projects.map((project): KeyedOperation => ({
+      key: project.id,
+      apply: (batch) => batch.set(doc(db, 'classes', classId, 'cycles', cycleId, 'publicProjects', project.id), projectCopy(project)),
+    })),
   ]
-  for (const part of chunk(operations)) {
+  for (const part of chunkByKey(operations, (operation) => operation.key)) {
     const batch = writeBatch(db)
-    for (const operation of part) operation(batch)
+    for (const operation of part) operation.apply(batch)
     await batch.commit()
   }
+}
+
+/** Conteúdo da cópia de um projeto: os nomes dos integrantes, sem e-mails. */
+const projectCopy = (project: ProjectDoc<Timestamp>) => ({
+  title: project.title,
+  description: project.description,
+  teamName: project.teamName,
+  category: projectCategory(project),
+  // Sem nome cadastrado, o projeto guarda o e-mail no lugar; esse não entra na cópia.
+  memberNames: project.memberNames.filter((name) => name && !name.includes('@')),
+  imageUrl: project.imageUrl,
+  repositoryUrl: project.repositoryUrl,
+  applicationUrl: project.applicationUrl,
+  videoUrl: project.videoUrl,
+  instructions: project.instructions,
+  order: project.order,
+  updatedAt: serverTimestamp(),
+})
+
+/**
+ * Ciclos abertos antes do SEG-03 só têm a cópia com a votação do público geral ligada. O servidor
+ * cria as que faltam ao abrir a página do ciclo; as regras só permitem criar, nunca alterar, fora
+ * da abertura. Devolve quantas cópias criou.
+ */
+const backfillProjectCopies = async (db: Firestore, classId: string, cycleId: string, cycle: CycleDoc<Timestamp>, projects: Array<ProjectDoc<Timestamp> & { id: string }>) => {
+  if (['draft', 'opening'].includes(cycle.status) || projects.length === 0) return 0
+  const existing = new Set((await getDocs(cycleCollection(db, classId, cycleId, 'publicProjects'))).docs.map((item) => item.id))
+  const missing = projects.filter((project) => !existing.has(project.id))
+  for (const part of chunkByKey(missing, (project) => project.id)) {
+    const batch = writeBatch(db)
+    for (const project of part) batch.set(doc(db, 'classes', classId, 'cycles', cycleId, 'publicProjects', project.id), projectCopy(project))
+    await batch.commit()
+  }
+  return missing.length
 }
 
 /** Plano da abertura e, se o ciclo já foi aberto antes, o que a reabertura preserva e altera. */
@@ -595,12 +641,15 @@ const openCycle = async (db: Firestore, actor: Actor, classId: string, cycleId: 
     await batch.commit()
   }
 
+  // A regra de cada atribuição lê o projeto: os lotes são agrupados por projeto (SEG-04).
   const writes = [
     ...plan.participants.map((participant) => ({
+      key: null,
       ref: doc(db, 'classes', classId, 'cycles', cycleId, 'participants', participant.email),
       data: { ...participant, createdAt: serverTimestamp() },
     })),
-    ...plan.assignments.map((assignment) => ({
+    ...[...plan.assignments].sort((a, b) => a.projectId.localeCompare(b.projectId)).map((assignment) => ({
+      key: assignment.projectId,
       ref: doc(db, 'classes', classId, 'cycles', cycleId, 'assignments', assignment.id),
       data: {
         participantEmail: assignment.participantEmail,
@@ -617,7 +666,7 @@ const openCycle = async (db: Firestore, actor: Actor, classId: string, cycleId: 
     })),
   ]
   let batches = 0
-  for (const part of chunk(writes, options.batchSize)) {
+  for (const part of chunkByKey(writes, (write) => write.key, PROJECTS_PER_RULES_BATCH, options.batchSize)) {
     if (options.stopAfterBatches !== undefined && batches >= options.stopAfterBatches) {
       throw new OperationError('Abertura interrompida.')
     }
@@ -627,7 +676,7 @@ const openCycle = async (db: Firestore, actor: Actor, classId: string, cycleId: 
     batches += 1
   }
 
-  await syncPublicProjects(db, classId, cycleId, cycle.settings.publicVoting === true)
+  await syncPublicProjects(db, classId, cycleId)
   const audit = auditRef(db, classId)
   const finalBatch = writeBatch(db)
   finalBatch.set(audit, auditData(actor, 'cycle.open', cycleId, cycleId, `${plan.participants.length} participantes, ${plan.assignments.length} atribuições`))
@@ -655,12 +704,13 @@ const reopenEditedCycle = async (db: Firestore, actor: Actor, classId: string, c
   const plannedParticipants = new Set(plan.participants.map((participant) => participant.email))
   const staleParticipants = (await getDocs(cycleCollection(db, classId, cycleId, 'participants'))).docs.filter((item) => !plannedParticipants.has(item.id))
   const assignmentRef = (id: string) => doc(db, 'classes', classId, 'cycles', cycleId, 'assignments', id)
-  const operations: BatchOperation[] = [
-    ...changes.remove.map((id): BatchOperation => (batch) => batch.delete(assignmentRef(id))),
-    ...staleParticipants.map((item): BatchOperation => (batch) => batch.delete(item.ref)),
-    ...plan.participants.map((participant): BatchOperation => (batch) =>
-      batch.set(doc(db, 'classes', classId, 'cycles', cycleId, 'participants', participant.email), { ...participant, createdAt: serverTimestamp() })),
-    ...changes.create.map((assignment): BatchOperation => (batch) =>
+  // As atribuições novas leem o projeto nas regras: lotes agrupados por projeto (SEG-04).
+  const operations: KeyedOperation[] = [
+    ...changes.remove.map((id): KeyedOperation => ({ key: null, apply: (batch) => batch.delete(assignmentRef(id)) })),
+    ...staleParticipants.map((item): KeyedOperation => ({ key: null, apply: (batch) => batch.delete(item.ref) })),
+    ...plan.participants.map((participant): KeyedOperation => ({ key: null, apply: (batch) =>
+      batch.set(doc(db, 'classes', classId, 'cycles', cycleId, 'participants', participant.email), { ...participant, createdAt: serverTimestamp() }) })),
+    ...[...changes.create].sort((a, b) => a.projectId.localeCompare(b.projectId)).map((assignment): KeyedOperation => ({ key: assignment.projectId, apply: (batch) =>
       batch.set(assignmentRef(assignment.id), {
         participantEmail: assignment.participantEmail,
         participantName: assignment.participantName,
@@ -672,14 +722,14 @@ const reopenEditedCycle = async (db: Firestore, actor: Actor, classId: string, c
         waivedAt: null,
         waiverAuditId: null,
         createdAt: serverTimestamp(),
-      })),
+      }) })),
   ]
-  for (const part of chunk(operations)) {
+  for (const part of chunkByKey(operations, (operation) => operation.key)) {
     const batch = writeBatch(db)
-    for (const operation of part) operation(batch)
+    for (const operation of part) operation.apply(batch)
     await batch.commit()
   }
-  await syncPublicProjects(db, classId, cycleId, cycle.settings.publicVoting === true)
+  await syncPublicProjects(db, classId, cycleId)
   const audit = auditRef(db, classId)
   const summary = `Reabertura: ${changes.keep.length} atribuições mantidas, ${changes.create.length} novas, ${changes.remove.length} removidas; ${changes.counters.submitted} avaliações enviadas preservadas`
   const finalBatch = writeBatch(db)
@@ -1279,8 +1329,10 @@ export {
   updateCycleConfig,
   getCycle,
   clearCycleIdentifiers,
+  backfillProjectCopies,
   listCycles,
   listProjects,
+  listStudentProjects,
   saveProject,
   deleteProject,
   importProjects,

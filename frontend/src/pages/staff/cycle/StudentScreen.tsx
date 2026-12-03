@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { LogOut } from 'lucide-react'
-import { STUDENT_VISIBLE_CYCLE_STATUSES, planOpening, resultsForStudent } from '@avaliaif/shared'
+import { STUDENT_VISIBLE_CYCLE_STATUSES, normalizeEmail, planOpening, resultsForStudent } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useAsync } from '../../../hooks/useAsync.ts'
 import { getClass, getCycle, listAssignments, listEvaluations, listMembers, listProjects, loadPublishedResults } from '../../../services/operations.ts'
@@ -131,7 +131,16 @@ const StudentScreen = ({ context, email }: { context: ScreenContext; email: stri
         {!visible && (
           <div className="mb-6"><Alert tone="pending" title="O aluno ainda não vê este ciclo">Ele aparece para o aluno depois que você abrir as avaliações. Abaixo, as avaliações que ele vai receber.</Alert></div>
         )}
-        <StudentCycleView turma={turma} cycle={cycle} projects={projects} assignments={work.data.assignments} evaluations={work.data.evaluations} email={email} nav={nav} />
+        {/* Como o aluno vê: a cópia dos projetos, sem e-mail no lugar de nome (SEG-03). */}
+        <StudentCycleView
+          turma={turma}
+          cycle={cycle}
+          projects={projects.map((project) => ({ ...project, memberNames: project.memberNames.filter((name) => name && !name.includes('@')) }))}
+          ownProjectIds={projects.filter((project) => project.memberEmails.includes(normalizeEmail(email))).map((project) => project.id)}
+          assignments={work.data.assignments}
+          evaluations={work.data.evaluations}
+          nav={nav}
+        />
       </>,
     )
   }

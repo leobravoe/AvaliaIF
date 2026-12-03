@@ -2,6 +2,7 @@ import { assertFails, assertSucceeds, type RulesTestEnvironment } from '@firebas
 import {
   collection,
   collectionGroup,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -43,6 +44,9 @@ import {
   ensureProfile,
   importProjects,
   listProjects,
+  listStudentProjects,
+  backfillProjectCopies,
+  setMemberStatus,
   getClass,
   updateClass,
   setClassEditors,
@@ -815,6 +819,82 @@ describe('identificadores no documento do ciclo', () => {
   })
 })
 
+describe('e-mails dos integrantes nos projetos', () => {
+  // SEG-03: `projects` guarda os e-mails dos integrantes e era lido por toda a turma. Um aluno
+  // obtinha os e-mails de todos os colegas de outras equipes, embora a matrícula de cada um
+  // (`members`) lhe seja negada. A turma passa a ler a cópia sem e-mails (`publicProjects`).
+  it('o aluno da turma não lê projects e monta o painel sem nenhum e-mail de colega', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    const reader = student(1)
+    await assertFails(getDocs(collection(reader.db, 'classes', classId, 'cycles', cycleId, 'projects')))
+    await assertFails(getDoc(doc(reader.db, 'classes', classId, 'cycles', cycleId, 'projects', 'p3')))
+    const { projects, ownProjectIds } = await listStudentProjects(reader.db, reader, classId, cycleId)
+    expect(projects.map((item) => item.id)).toEqual(['p1', 'p2', 'p3', 'p4', 'p5'])
+    expect(JSON.stringify(projects)).not.toContain('@')
+    expect(ownProjectIds).toEqual(['p1'])
+    // O próprio retrato sim; o de um colega, não.
+    await assertFails(getDoc(doc(reader.db, 'classes', classId, 'cycles', cycleId, 'participants', studentEmail(20))))
+    // Aluno removido e aluno de fora não leem a cópia sem a votação do público geral.
+    await setMemberStatus(staff.db, classId, studentEmail(2), 'removed')
+    for (const outsider of [student(2), person(env, 'fora5', 'visitante5@aluno.ifsc.edu.br')]) {
+      await assertFails(getDocs(collection(outsider.db, 'classes', classId, 'cycles', cycleId, 'publicProjects')))
+      await assertFails(getDocs(collection(outsider.db, 'classes', classId, 'cycles', cycleId, 'projects')))
+    }
+  })
+
+  it('ciclos abertos antes da correção recebem a cópia que faltava, que depois não muda', async () => {
+    const { classId, cycleId } = await seedClass(staff)
+    // Simula um ciclo antigo: sem votação pública, a cópia não existia.
+    await env.withSecurityRulesDisabled(async (admin) => {
+      const copies = await getDocs(collection(admin.firestore(), 'classes', classId, 'cycles', cycleId, 'publicProjects'))
+      for (const item of copies.docs) await deleteDoc(item.ref)
+    })
+    const reader = student(7)
+    expect((await listStudentProjects(reader.db, reader, classId, cycleId)).projects).toHaveLength(0)
+    const projects = await listProjects(staff.db, classId, cycleId)
+    expect(await backfillProjectCopies(staff.db, classId, cycleId, await getCycle(staff.db, classId, cycleId), projects)).toBe(5)
+    expect(await backfillProjectCopies(staff.db, classId, cycleId, await getCycle(staff.db, classId, cycleId), projects)).toBe(0)
+    const { projects: copies, ownProjectIds } = await listStudentProjects(reader.db, reader, classId, cycleId)
+    expect(copies).toHaveLength(5)
+    expect(ownProjectIds).toEqual(['p2'])
+    // Com o ciclo aberto, a cópia existente não é alterada, e o aluno não grava.
+    const copy = doc(staff.db, 'classes', classId, 'cycles', cycleId, 'publicProjects', 'p1')
+    await assertFails(setDoc(copy, { title: 'Outro título', updatedAt: serverTimestamp() }))
+    await assertFails(setDoc(doc(reader.db, 'classes', classId, 'cycles', cycleId, 'publicProjects', 'p9'), { title: 'Falso', updatedAt: serverTimestamp() }))
+  })
+})
+
+describe('abertura com muitos projetos', () => {
+  // SEG-04: os lotes de até 450 gravações juntavam atribuições de todos os projetos, e a regra de
+  // cada uma lê o projeto. Com uns 10 projetos num lote, o limite de acessos das regras estourava
+  // e o ciclo não abria.
+  it('abre e reabre um ciclo de 30 alunos em 15 equipes de 2', async () => {
+    const { classId, cycleId } = await seedClass(staff, { open: false, settings: { publicVoting: true } })
+    for (const id of ['p1', 'p2', 'p3', 'p4', 'p5']) await deleteProject(staff.db, classId, cycleId, id)
+    const all = teams.flat()
+    for (let t = 0; t < 15; t++) {
+      const members = all.slice(t * 2, t * 2 + 2)
+      await saveProject(staff.db, classId, cycleId, `t${String(t + 1).padStart(2, '0')}`, {
+        title: `Projeto ${t + 1}`, description: '', teamName: `Equipe ${t + 1}`, category: 'Sistemas',
+        memberEmails: members, memberNames: members.map((email) => email.split('@')[0]!),
+        imageUrl: '', repositoryUrl: '', applicationUrl: '', videoUrl: '', instructions: '', order: t + 1,
+      })
+    }
+    const opened = await openCycle(staff.db, staff, classId, cycleId)
+    expect(opened.assignments).toBe(30 * 14)
+    const reader = student(1)
+    expect((await listStudentProjects(reader.db, reader, classId, cycleId)).projects).toHaveLength(15)
+    // Reabertura depois de uma edição: as mesmas regras, pelo caminho de reopenEditedCycle.
+    await startEditing(staff.db, staff, classId, cycleId, 'Ajuste de projetos')
+    await saveProject(staff.db, classId, cycleId, 't16', {
+      title: 'Projeto 16', description: '', teamName: 'Equipe 16', category: 'Sistemas', memberEmails: [], memberNames: [],
+      imageUrl: '', repositoryUrl: '', applicationUrl: '', videoUrl: '', instructions: '', order: 16,
+    })
+    const reopened = await openCycle(staff.db, staff, classId, cycleId)
+    expect(reopened.assignments).toBe(30 * 15)
+  })
+})
+
 describe('auditoria vinculada à transição', () => {
   // SEG-02: o histórico (RN31) não pode receber registros sem a operação correspondente.
   const auditDoc = (who: Person, classId: string, data: Record<string, unknown>) =>
@@ -1120,9 +1200,9 @@ describe('custos de leitura', () => {
     const cycles = await getDocs(query(collection(s.db, 'classes', classId, 'cycles'), where('status', 'in', ['open', 'closed', 'published', 'archived'])))
     const assignments = await listMyAssignments(s.db, s, classId, cycleId)
     const evaluations = await listMyEvaluations(s.db, s, classId, cycleId)
-    const projects = await getDocs(collection(s.db, 'classes', classId, 'cycles', cycleId, 'projects'))
-    // Consultas vazias são cobradas como 1 leitura.
-    const studentReads = 1 + classes.length + cycles.size + assignments.length + Math.max(1, evaluations.length) + projects.size
+    const { projects } = await listStudentProjects(s.db, s, classId, cycleId)
+    // Consultas vazias são cobradas como 1 leitura; o retrato do próprio aluno, mais uma.
+    const studentReads = 1 + classes.length + cycles.size + assignments.length + Math.max(1, evaluations.length) + projects.length + 1
     const staffMatrixReads = 1 + (await listParticipants(staff.db, classId, cycleId)).length
       + (await listAssignments(staff.db, classId, cycleId)).length + Math.max(1, (await listEvaluations(staff.db, classId, cycleId)).length) + 5
     console.info(`Leituras: painel do aluno ≈ ${studentReads}; matriz de participação ≈ ${staffMatrixReads}`)

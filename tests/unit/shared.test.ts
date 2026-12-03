@@ -5,6 +5,7 @@ import {
   DEFAULT_SETTINGS,
   academicGrade,
   buildPublication,
+  chunkByKey,
   computeReview,
   derivePhase,
   describe as describeStats,
@@ -295,3 +296,19 @@ describe('descrições dos critérios padrão', () => {
     ])
   })
 })
+
+describe('lotes por projeto (SEG-04)', () => {
+  it('limita as chaves distintas por lote e preserva a ordem', () => {
+    const items = ['a', 'a', 'b', 'c', 'd', 'e', 'e', 'f'].map((key, i) => ({ key, i }))
+    const parts = chunkByKey(items, (item) => item.key, 2)
+    expect(parts.map((part) => part.map((item) => item.key).join(''))).toEqual(['aab', 'cd', 'eef'])
+    expect(parts.flat().map((item) => item.i)).toEqual(items.map((item) => item.i))
+  })
+
+  it('itens sem chave não contam, e o tamanho máximo continua valendo', () => {
+    const items = [null, 'a', null, 'b', null, 'c'].map((key) => ({ key }))
+    expect(chunkByKey(items, (item) => item.key, 2).map((part) => part.length)).toEqual([5, 1])
+    expect(chunkByKey(items, () => null, 4, 4).map((part) => part.length)).toEqual([4, 2])
+  })
+})
+
