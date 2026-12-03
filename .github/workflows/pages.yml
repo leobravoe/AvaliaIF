@@ -3,26 +3,33 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+# Só leitura no build, que roda npm ci com scripts de dependências de terceiros.
+# A permissão de publicar fica no job deploy, que não executa código do projeto.
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
   group: pages
   cancel-in-progress: false
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
     steps:
       # actions/checkout não suporta repositórios SHA-256; o git clone detecta o formato.
       - name: Obter o código
+        # Contexto passado por env, e não interpolado no script: um nome de branch é texto de quem fez o push.
         env:
           TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REF: ${{ github.ref }}
+          SHA: ${{ github.sha }}
         run: |
           auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-          git -c http.extraheader="$auth" clone --no-checkout "https://github.com/${{ github.repository }}.git" .
-          git -c http.extraheader="$auth" fetch origin "+${{ github.ref }}:refs/remotes/ci/ref"
-          git checkout --detach "${{ github.sha }}"
+          git -c http.extraheader="$auth" clone --no-checkout "https://github.com/$REPO.git" .
+          git -c http.extraheader="$auth" fetch origin "+$REF:refs/remotes/ci/ref"
+          git checkout --detach "$SHA"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
@@ -44,6 +51,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

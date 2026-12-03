@@ -172,3 +172,11 @@ Os vídeos de passo a passo deixam de ser gravações manuais. Roteiros e config
 - **Dados reais só borrados:** nas telas externas, nomes, fotos, matrículas, usuários e e-mails são borrados na própria página antes da captura. As capturas ficam fora do Git (`dados-locais/`); só o MP4 final entra no repositório.
 - **Ferramentas de desenvolvimento:** `playwright-core` (com o Chrome instalado) para a captura; Python com Pillow e ffmpeg para a montagem. Nada disso vai para o front-end publicado.
 
+## 03/12/2026 — Criptografia pós-quântica fica com os provedores; o pentest mede
+
+O AvaliaIF não implementa criptografia: TLS, certificados e assinatura dos tokens são do GitHub (Fastly) e do Google. Depois do alerta da NSA de 02/12/2026, a decisão é não acrescentar criptografia própria (por exemplo, cifrar campos no cliente) e acompanhar o estado dos provedores a cada rodada de pentest. Motivo: em 03/12/2026 todos os hosts do app já negociam troca de chaves híbrida `X25519MLKEM768`, o resultado que motivou o alerta é teórico, e cifrar no cliente sem servidor exigiria gerir chaves no navegador, com perda de usabilidade e risco maior que o ganho. Consequências:
+
+- **Medição a cada rodada:** `scripts/seguranca/tls-pq.mjs` e os cabeçalhos do site entram no prompt de pentest. Essas verificações passivas de transporte são a única exceção à regra de sondar só os emuladores; nenhuma lê ou grava dados do projeto.
+- **O que cabe ao dono:** guardar menos dados e por menos tempo (e-mails só onde necessários, ciclos antigos apagados no prazo), que reduz o efeito de "colher agora, decifrar depois" e de qualquer vazamento futuro.
+- **Riscos aceitos do provedor:** certificados e tokens clássicos (RSA e ECDSA), falta de HSTS no `github.io` e TLS 1.0 e 1.1 aceitos pelo Google para clientes antigos ficam no quadro de lacunas de SEGURANCA.
+
