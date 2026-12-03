@@ -204,6 +204,50 @@ A nota do servidor (`staffGrades`) só é gravada com o ciclo aberto, em ediçã
 - **Ciclo arquivado:** a nota não muda mais.
 - **Nova informação que componha a nota:** deve seguir a mesma regra, fixa a partir da publicação.
 
+## 03/12/2026 — CSP por meta no build
+
+O build grava uma `<meta http-equiv="Content-Security-Policy">` no `index.html` e no `404.html` (`frontend/vite.config.ts`). Ela libera só o próprio site, `apis.google.com` (script do login), o `authDomain` e `accounts.google.com` (iframes do login), os serviços do Firestore e do Authentication, imagens `https:` (imagem do projeto) e estilos inline (gráficos). Motivo: o GitHub Pages não envia cabeçalhos, e a homologação com contas reais foi concluída. Consequências:
+
+- **Sem `frame-ancestors` nem relatórios:** a meta não os aceita.
+- **Servidor de desenvolvimento:** fica sem a política, porque o Vite injeta scripts inline.
+- **Nova origem externa:** precisa entrar na lista do `vite.config.ts`, ou o navegador a bloqueia.
+
+## 03/12/2026 — App Check fora do projeto
+
+O App Check não será adotado agora. Motivo: [AGENTS](../AGENTS.md) limita o Firebase a Authentication com Google e Firestore, e o App Check exige outro produto (reCAPTCHA) e mais uma origem liberada na CSP. A proteção dos dados continua nas regras. Consequência: a lacuna "Limite de requisições" segue aceita; rever se houver abuso de cota.
+
+## 03/12/2026 — Co-servidor pode deixar a turma
+
+Complementa "Co-servidores por turma" (01/12/2026). Um co-servidor retira o próprio e-mail de `editorEmails` pelo botão "Deixar a turma", na aba Dados da turma. As regras aceitam só essa mudança: nenhum outro e-mail sai ou entra, e nenhum outro campo muda junto. Motivo: lacuna "Co-servidor sem aceite e sem saída própria" da rodada de 03/12/2026. Consequências:
+
+- **Sem aceite prévio:** a inclusão continua imediata; quem não deveria ter acesso sai sozinho.
+- **Volta:** só o responsável inclui de novo.
+
+## 03/12/2026 — Autor da nota do servidor
+
+A nota do servidor guarda quem gravou por último (`updatedBy` e `updatedByEmail`), conferido pelas regras com o token, e a aba Resultados mostra o e-mail e a data. Motivo: resíduo do SEG-06, a nota antes da publicação não tinha registro de autor. Consequências:
+
+- **Notas antigas:** ficam sem autor até a próxima gravação.
+- **Histórico:** só a última gravação fica registrada; a auditoria continua cobrindo a publicação e a revogação.
+
+## 03/12/2026 — Médias por público continuam publicadas
+
+Decisão do responsável: as médias e as médias por critério de um recorte por público continuam visíveis mesmo abaixo do mínimo de divulgação, como no resultado principal. Com um único voto de fora, a média do recorte é a nota dessa pessoa. Distribuição e comentários seguem retidos ([SEG-07](SEGURANCA.md#seg-07)).
+
+## 03/12/2026 — Política de guarda dos dados
+
+Proposta inicial; ajuste às normas do IFSC quando houver. Motivo: guardar menos e por menos tempo é o que cabe ao responsável contra vazamentos futuros, inclusive o risco de "colher agora, decifrar depois" (Panorama de ameaças em SEGURANCA).
+
+- **Exportações (CSV, Excel, PDF):** geradas no navegador; o sistema não guarda cópia. Quem baixa apaga o arquivo depois de lançar as notas no SIGAA.
+- **Ciclos publicados:** os identificadores de envio e dispensa do ciclo são limpos pelo próprio app (SEG-01).
+- **Turmas arquivadas:** revisadas a cada semestre. Dois anos depois do arquivamento, o responsável exporta o que precisar guardar e exclui a turma pelo console do Firebase, porque as regras não permitem exclusão pelo app.
+- **Contas do Authentication:** contas sem acesso há dois anos são excluídas pelo console.
+- **Dados de ensaio:** `dados-locais/` continua fora do Git e é apagado ao fim de cada ensaio.
+
+## 03/12/2026 — Dependabot com espera mínima
+
+`.github/dependabot.yml` propõe, toda segunda-feira, as atualizações das actions e das dependências npm, agrupadas, com espera de 7 dias para versões novas (30 para versões maiores, que ficam de fora das propostas automáticas). Os PRs passam pelo ruleset da `main`. Motivo: atualizar os SHAs das actions sem depender de memória e evitar versões recém-publicadas, a janela em que pacotes comprometidos costumam ser retirados.
+
 ## 03/12/2026 — Recortes por público retidos juntos
 
 Complementa "Votação do público geral" (01/12/2026), que aplicava o mínimo de divulgação a cada recorte separadamente. Quando um recorte de um projeto (turma ou público geral) tem avaliações abaixo do mínimo, todos os recortes desse projeto retêm a distribuição e os comentários. O resultado principal mantém o próprio mínimo. Motivo: [SEG-07](SEGURANCA.md#seg-07), a subtração do recorte maior do resultado principal revelava o retido. Consequências:
