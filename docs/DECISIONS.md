@@ -188,3 +188,10 @@ Complementa "Nenhum e-mail de aluno em documentos lidos pela turma ou pelo públ
 - **Projeto alterado depois da abertura:** a cópia acompanha o projeto só na abertura e na reabertura, como as atribuições. Depois disso, as regras só deixam criar a cópia que faltar.
 - **Lotes que leem projetos nas regras:** limitados a 4 projetos distintos (`PROJECTS_PER_RULES_BATCH`, [SEG-04](SEGURANCA.md#seg-04)). Uma nova escrita em lote cuja regra leia outro documento por item deve usar `chunkByKey`.
 
+## 03/12/2026 — A `main` só muda por PR com CI verde
+
+O ruleset "Proteção da main" proíbe push direto, force push e exclusão da `main` e exige os checks `testes` e `validar` antes do merge. Não exige aprovação, porque o projeto tem um só mantenedor, e não tem lista de exceção. O repositório só aceita actions do próprio GitHub (`actions/*`) fixadas por SHA completo. Motivo: até aqui, só o hábito impedia publicar no Pages um commit sem testes ou com autoria indevida. Consequências:
+
+- **Correção urgente:** também passa por branch e PR. Desligar o ruleset é a saída de emergência e deve ser registrado.
+- **Check novo ou renomeado:** atualize a lista do ruleset na mesma alteração, senão os PRs ficam esperando um check que não existe.
+- **Action de terceiro:** só entra depois de liberada em Settings → Actions, com SHA completo.
