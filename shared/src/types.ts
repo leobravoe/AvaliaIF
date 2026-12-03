@@ -206,6 +206,9 @@ interface StaffGradeDoc<T = TimestampLike> {
   grade: number | null
   comment: string
   updatedAt: T
+  /** Quem gravou por último (ausente nas notas gravadas antes de 03/12/2026). */
+  updatedBy?: string
+  updatedByEmail?: string
 }
 
 interface Statistics {

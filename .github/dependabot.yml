@@ -1,0 +1,36 @@
+# Atualizações propostas pelo Dependabot. Cada PR passa pelo ruleset da `main` (checks `testes` e
+# `validar`). A espera mínima (cooldown) evita adotar uma versão nos primeiros dias, quando pacotes
+# comprometidos costumam ser descobertos e retirados (ver docs/SEGURANCA.md, "Panorama de ameaças").
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: Atualiza actions
+
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:
+      default-days: 7
+      semver-major-days: 30
+    # Versões maiores mudam contratos e ficam para uma revisão própria.
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+    groups:
+      npm:
+        patterns: ['*']
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: Atualiza dependências

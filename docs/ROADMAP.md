@@ -295,6 +295,23 @@ Próxima pendência: homologar o ciclo completo com contas reais.
 
 Próxima pendência: homologar o ciclo completo com contas reais.
 
+## Melhorias recomendadas pelas rodadas de pentest (03/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| CSP por `<meta http-equiv>` no build (`frontend/vite.config.ts`) | Build com os emuladores: login, resultados com filtro por público e PDF sem violações no console; meta presente no `index.html` e no `404.html` |
+| Co-servidor deixa a turma sozinho ("Deixar a turma") | `test:rules`: só o próprio e-mail sai; trocar a lista, retirar outro, mudar outro campo junto e voltar sozinho são recusados |
+| Nota do servidor guarda quem gravou, conferido pelas regras; a aba Resultados mostra e-mail e data | `test:rules`: autor ausente, de outro servidor ou com e-mail diferente do token é recusado |
+| Turma fictícia (`npm run seed`) com votos do público geral: um voto de fora no projeto p1 e três no p2 | Seed nos emuladores; no navegador, o filtro "Turma" do p1 mostra a distribuição e os comentários retidos ([SEG-07](SEGURANCA.md#seg-07)) |
+| `.github/dependabot.yml` com espera de 7 dias | `zizmor .github` sem achados |
+| 19 alertas do Dependabot (`tar`, `minimatch`, `uuid`) registrados como risco aceito | Só no `firebase-tools`; o `tar` só no deploy do App Hosting; nenhuma versão do `firebase-tools` sai do `tar` 7 |
+| Ciclos reais abertos como servidor (cópias dos projetos do SEG-03); nenhum ciclo publicado teve votos do público geral, então nenhum precisou republicar | Conferido no site, nas duas turmas |
+| Decisões: App Check fora, médias por público mantidas, política de guarda dos dados | [DECISIONS](DECISIONS.md) |
+
+Bateria: `test:unit` 58, `test:rules` 64, typecheck e build verdes.
+
+Próxima pendência: conferir a CSP no site publicado e concluir a limpeza da conta do GitHub (token expirado e acesso do app Render), que pedem a passkey do responsável.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
@@ -303,6 +320,6 @@ Próxima pendência: homologar o ciclo completo com contas reais.
 | Firestore padrão em `southamerica-east1`, edição Standard, modo fechado | Feito em 30/11/2026 |
 | Variáveis `VITE_FIREBASE_*` no repositório; repositório público; Pages com origem GitHub Actions | Feito; site em https://leobravoe.github.io/avaliaif/ |
 | Regras e índices publicados (`npx firebase deploy --only firestore`) | Feito em 02/12/2026, com as cores das turmas, SEG-01 e SEG-02 |
-| Homologação com contas institucionais reais de servidor e aluno | Pendente |
+| Homologação com contas institucionais reais de servidor e aluno | Feita pelo responsável em 03/12/2026: dois ciclos avaliados em duas turmas |
 
-Próxima tarefa: homologar o ciclo completo com contas reais antes de cadastrar dados acadêmicos.
+Próxima tarefa: acompanhar os ciclos reais e repetir o `/pentest` a cada mudança relevante.

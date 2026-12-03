@@ -2,7 +2,9 @@
  * Popula os emuladores com a turma fictícia da seção 10 da proposta, usando as mesmas operações
  * e regras da aplicação. Execute com os emuladores ligados: `npm run seed`.
  * Contas: prof@ifsc.edu.br (servidor) e aluno01..aluno30@aluno.ifsc.edu.br. O aluno 30 fica
- * ausente, para demonstrar pendências e dispensa justificada.
+ * ausente, para demonstrar pendências e dispensa justificada. O ciclo aceita o público geral:
+ * fora01..fora04@aluno.ifsc.edu.br votam de fora da turma. O projeto p1 recebe um único voto de
+ * fora, para mostrar os recortes por público retidos juntos (SEG-07); o p2 recebe três.
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -17,6 +19,7 @@ import {
   listMyAssignments,
   openCycle,
   saveEvaluation,
+  savePublicEvaluation,
   saveProject,
 } from '../../frontend/src/services/operations.ts'
 
@@ -66,7 +69,7 @@ it('popula os emuladores', async () => {
   const cycleId = await createCycle(staffDb, classId, {
     title: 'Apresentação dos projetos finais',
     description: 'Avalie cada projeto pelos critérios abaixo. Seja específico nos comentários.',
-    settings: DEFAULT_SETTINGS,
+    settings: { ...DEFAULT_SETTINGS, publicVoting: true },
     criteria: DEFAULT_CRITERIA,
     rubric: DEFAULT_RUBRIC,
     startAt: new Date(Date.now() - 3600_000),
@@ -93,6 +96,19 @@ it('popula os emuladores', async () => {
         scores, feedback: { strengths: strengths[(i + j) % 4]!, improvements: improvements[(i * 3 + j) % 4]! }, submit,
       })
     }
+  }
+  // Público geral: alunos de fora da turma, com voto opcional.
+  const outsiders = await Promise.all(['fora01', 'fora02', 'fora03', 'fora04'].map(async (name) => {
+    const email = `${name}@aluno.ifsc.edu.br`
+    return { uid: await googleAccount(email), email }
+  }))
+  const publicVotes: Array<[number, string]> = [[0, 'p1'], [1, 'p2'], [2, 'p2'], [3, 'p2']]
+  for (const [index, projectId] of publicVotes) {
+    const voter = outsiders[index]!
+    const scores = Object.fromEntries(DEFAULT_CRITERIA.map((criterion) => [criterion.id, 7 + index * 0.5]))
+    await savePublicEvaluation(context(voter.uid, voter.email), voter, classId, cycleId, projectId, {
+      scores, feedback: { strengths: `Voto de fora ${index + 1}: boa apresentação.`, improvements: 'Detalhar melhor o público-alvo.' },
+    })
   }
   console.info(`Turma ${classId}, ciclo ${cycleId}. Entre como ${staffEmail} ou aluno01@aluno.ifsc.edu.br no modo emulador.`)
   await env.cleanup()

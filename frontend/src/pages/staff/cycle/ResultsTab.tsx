@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { academicGrade, formatScore, projectCategory, rubricLabel } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
+import { useActor } from '../../../contexts/AuthContext.tsx'
+import { formatDateTime } from '../../../utils/format.ts'
 import { useAction, useAsync } from '../../../hooks/useAsync.ts'
 import { listStaffGrades, loadReviewInput, saveStaffGrade } from '../../../services/operations.ts'
 import { CriteriaRadar, DistributionChart, ScoreBars } from '../../../components/charts/index.tsx'
@@ -17,6 +19,7 @@ const ResultsTab = ({ context }: { context: CycleContext }) => {
     return { ...input, grades }
   }, [classId, cycleId])
   const action = useAction()
+  const actor = useActor()
   const [compare, setCompare] = useState<string[]>([])
   const [gradeDraft, setGradeDraft] = useState<Record<string, string>>({})
   // Público e categoria ficam na URL (?publico=…&categoria=…): o F5 mantém o filtro.
@@ -132,10 +135,11 @@ const ResultsTab = ({ context }: { context: CycleContext }) => {
                           <Button variant="secondary" className="min-h-8 px-3" disabled={gradesLocked} busy={action.busy === project.projectId} onClick={() => void action.run(project.projectId, async () => {
                             const raw = gradeDraft[project.projectId]
                             const value = raw === undefined || raw === '' ? null : Number(raw)
-                            await saveStaffGrade(db, classId, cycleId, project.projectId, value, '')
+                            await saveStaffGrade(db, actor, classId, cycleId, project.projectId, value, '')
                             await data.reload()
                           })}>Salvar</Button>
                         </div>
+                        {grades[project.projectId]?.updatedByEmail && <p className="mt-2 text-xs text-slate-600">Gravada por {grades[project.projectId]!.updatedByEmail} em {formatDateTime(grades[project.projectId]!.updatedAt)}.</p>}
                         {gradesLocked && <p className="mt-2 text-xs text-slate-600">A nota fica fixa depois da publicação. Para corrigi-la, revogue a publicação na aba Publicação, com justificativa, e publique de novo.</p>}
                         <p className="mt-2">Pares ({Math.round(composition.peerWeight * 100)}%): {formatScore(stats.average)} · Servidor ({Math.round((1 - composition.peerWeight) * 100)}%): {formatScore(grade)} → <strong>Nota acadêmica: {formatScore(composed?.finalScore)}</strong></p>
                       </div>

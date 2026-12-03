@@ -37,6 +37,7 @@ import {
   listTemplates,
   setMemberStatus,
   setClassEditors,
+  leaveClass,
   updateClass,
 } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
@@ -324,6 +325,7 @@ const CyclesTab = ({ classId, classActive }: { classId: string; classActive: boo
 const EditorsCard = ({ classId, ownerEmail, editors, isOwner, onChange }: { classId: string; ownerEmail: string; editors: string[]; isOwner: boolean; onChange: () => Promise<void> }) => {
   const actor = useActor()
   const action = useAction()
+  const navigate = useNavigate()
   const [email, setEmail] = useState('')
   // O aviso de formato só aparece ao sair do campo, para não acusar erro enquanto o e-mail é digitado.
   const [checked, setChecked] = useState(false)
@@ -368,7 +370,17 @@ const EditorsCard = ({ classId, ownerEmail, editors, isOwner, onChange }: { clas
           <Button type="submit" busy={action.busy === 'editors'} disabled={!normalized || invalid || duplicate || editors.length >= MAX_CLASS_EDITORS}>Adicionar</Button>
         </form>
       ) : (
-        <p className="text-xs text-slate-500">Você acessa esta turma como co-servidor.</p>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-slate-500">Você acessa esta turma como co-servidor. Se não deveria ter acesso, saia da turma; só o responsável pode incluí-lo de novo.</p>
+          <Button variant="ghost" className="min-h-8 px-2 text-xs" busy={action.busy === 'leave'} onClick={() => {
+            if (window.confirm('Deixar esta turma? Ela some de "Minhas turmas" e só o responsável pode incluí-lo de novo.')) {
+              void action.run('leave', async () => {
+                await leaveClass(db, actor, classId)
+                navigate('/servidor')
+              })
+            }
+          }}>Deixar a turma</Button>
+        </div>
       )}
       {editors.length >= MAX_CLASS_EDITORS && <p className="mt-2 text-xs text-slate-500">Limite de {MAX_CLASS_EDITORS} co-servidores atingido.</p>}
       {action.error && <div className="mt-3"><Alert tone="danger">{action.error}</Alert></div>}

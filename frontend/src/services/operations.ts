@@ -203,6 +203,15 @@ const setClassEditors = async (db: Firestore, actor: Actor, classId: string, ema
   await updateDoc(classRef(db, classId), { editorEmails: normalized, updatedAt: serverTimestamp() })
 }
 
+/** O co-servidor deixa a turma: retira só o próprio e-mail da lista. */
+const leaveClass = async (db: Firestore, actor: Actor, classId: string) => {
+  const turma = await getClass(db, classId)
+  const me = normalizeEmail(actor.email)
+  const editors = turma.editorEmails ?? []
+  if (!editors.includes(me)) throw new OperationError('Só um co-servidor pode deixar a turma; o responsável continua com ela.')
+  await updateDoc(classRef(db, classId), { editorEmails: editors.filter((email) => email !== me), updatedAt: serverTimestamp() })
+}
+
 const getClass = async (db: Firestore, classId: string) => {
   const snapshot = await getDoc(classRef(db, classId))
   if (!snapshot.exists()) throw new OperationError('Turma não encontrada.')
@@ -1136,8 +1145,10 @@ const listStaffGrades = async (db: Firestore, classId: string, cycleId: string) 
   return Object.fromEntries(snapshot.docs.map((item) => [item.id, item.data() as StaffGradeDoc<Timestamp>]))
 }
 
-const saveStaffGrade = async (db: Firestore, classId: string, cycleId: string, projectId: string, grade: number | null, comment: string) => {
-  await setDoc(doc(db, 'classes', classId, 'cycles', cycleId, 'staffGrades', projectId), { grade, comment, updatedAt: serverTimestamp() })
+const saveStaffGrade = async (db: Firestore, actor: Actor, classId: string, cycleId: string, projectId: string, grade: number | null, comment: string) => {
+  await setDoc(doc(db, 'classes', classId, 'cycles', cycleId, 'staffGrades', projectId), {
+    grade, comment, updatedAt: serverTimestamp(), updatedBy: actor.uid, updatedByEmail: normalizeEmail(actor.email),
+  })
 }
 
 interface PublishOptions {
@@ -1320,6 +1331,7 @@ export {
   listOwnClasses,
   isClassOwner,
   setClassEditors,
+  leaveClass,
   getClass,
   listMembers,
   importMembers,
