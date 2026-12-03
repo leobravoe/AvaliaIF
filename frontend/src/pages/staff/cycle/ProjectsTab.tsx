@@ -188,7 +188,22 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
         {warnings.length > 0 && <Alert tone="pending" title="Confira"><ul className="list-disc pl-4">{warnings.map((issue, i) => <li key={i}>Linha {issue.line}: {issue.message}</li>)}</ul></Alert>}
         {result && result.projects.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="w-full text-left">
+            {/* No celular, um cartão por projeto: a tabela espremia os nomes dos integrantes. */}
+            <ul className="divide-y divide-slate-100 sm:hidden">
+              {result.projects.map((project, index) => (
+                <li key={project.id} className="py-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="font-medium">{project.order}. {project.title}</p>
+                    <Badge tone={plan?.targets[index]?.existing ? 'pending' : 'success'}>{plan?.targets[index]?.existing ? 'Atualizar' : 'Novo'}</Badge>
+                  </div>
+                  <p className="text-slate-600">
+                    {project.teamName || 'Sem equipe'} · {project.category || <span className="text-slate-500">{plan?.targets[index]?.existing ? 'mantém a categoria atual' : DEFAULT_PROJECT_CATEGORY}</span>}
+                  </p>
+                  <p className="text-slate-600">Integrantes: {project.members.map((member) => member.name).join(', ') || 'nenhum'}</p>
+                </li>
+              ))}
+            </ul>
+            <table className="hidden w-full text-left sm:table">
               <thead><tr className="text-slate-600"><th className="py-1 pr-2">Projeto</th><th className="pr-2">Equipe</th><th className="pr-2">Categoria</th><th className="pr-2">Integrantes</th><th>Ação</th></tr></thead>
               <tbody>
                 {result.projects.map((project, index) => (

@@ -42,7 +42,7 @@ const gravar = async (rec) => {
   await rec.settle(900)
   await rec.shot()
   rec.caption('8', 'Confira a prévia: título, grupo, categoria e integrantes; depois clique em Importar.')
-  await rec.scrollTo(dialog.getByRole('table').last(), 'center')
+  await rec.scrollTo(dialog.getByRole(rec.mobile ? 'list' : 'table').last(), 'center')
   rec.hold(1.6)
   await rec.click(dialog.getByRole('button', { name: /^Importar \d+ projeto/ }), { wait: 1500 })
   rec.caption('9', 'Pronto: os projetos estão cadastrados com categoria e integrantes.')

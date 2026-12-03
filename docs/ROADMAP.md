@@ -223,8 +223,7 @@ Próxima pendência: homologar o ciclo completo com contas reais.
 | --- | --- |
 | Protocolo dos vídeos em [VIDEOS](VIDEOS.md). Os cinco vídeos de ajuda (criar turma, importar do SIGAA, importar projetos da planilha, avaliar e conferir os resultados) foram regravados com a interface atual, por scripts versionados em `scripts/videos/`: configuração (`videos.json`), roteiros com legendas, captura automática do AvaliaIF nos emuladores (`npm run videos:capturar`) e montagem com mouse animado, toque, atalhos, transições e cartões (`npm run videos:montar`) | Captura das duas versões nos emuladores com o seed e alunos fictícios. Folhas de contato de cada vídeo conferidas: legendas, ponto do clique e do toque, cartões. Telas do SIGAA e da planilha conferidas uma a uma, sem nome, foto, matrícula, usuário ou e-mail legível |
 | Cada vídeo tem versão de computador (1920 × 1200) e de celular (780 × 1490, layout de celular com toque). O componente `HelpVideo` troca para a versão de celular abaixo de 640 px. No SIGAA e na planilha, o celular mostra a tela do computador ampliada, e a parte do AvaliaIF volta ao layout de celular | No navegador: em 1280 px a página carrega `*-computador.mp4`; em 375 px, `*-celular.mp4`, sem rolagem lateral. Typecheck, testes e build |
-
-Na versão de celular, a prévia da importação de projetos espreme a coluna dos nomes dos integrantes; ajuste de layout a avaliar.
+| No celular, as prévias de importação (alunos do SIGAA e projetos da planilha) viram uma lista empilhada: nome e e-mail do aluno, ou projeto, equipe, categoria e integrantes, com o selo da ação ao lado. A tabela continua a partir de 640 px. Antes, a coluna dos nomes ficava espremida e quebrava palavra por palavra. Vídeos `sigaa-participantes` e `projetos-planilha` regravados | Capturas nos emuladores em 390 px e 1280 px: lista no celular, tabela no computador. Typecheck, testes e build |
 
 Próxima pendência: homologar o ciclo completo com contas reais.
 
