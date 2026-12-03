@@ -24,6 +24,8 @@ const ResultsTab = ({ context }: { context: CycleContext }) => {
   const [rawCategory, setCategory] = useQueryParam('categoria')
   const scale = cycle.settings.scoreScale
   const composition = cycle.settings.academicComposition
+  // A nota do servidor fica fixa a partir da publicação (SEG-06): para corrigi-la, revogue a publicação.
+  const gradesLocked = !['open', 'editing', 'closed'].includes(cycle.status)
 
   if (data.loading && !data.data) return <Spinner />
   if (data.error || !data.data) return <Alert tone="danger">{data.error}</Alert>
@@ -126,14 +128,15 @@ const ResultsTab = ({ context }: { context: CycleContext }) => {
                         <p className="font-semibold">Composição da nota acadêmica</p>
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                           <label className="text-xs text-slate-600" htmlFor={`grade-${project.projectId}`}>Nota do servidor</label>
-                          <Input id={`grade-${project.projectId}`} type="number" min={0} max={scale} step="any" className="w-24" value={gradeDraft[project.projectId] ?? (grade ?? '')} onChange={(e) => setGradeDraft({ ...gradeDraft, [project.projectId]: e.target.value })} />
-                          <Button variant="secondary" className="min-h-8 px-3" busy={action.busy === project.projectId} onClick={() => void action.run(project.projectId, async () => {
+                          <Input id={`grade-${project.projectId}`} type="number" min={0} max={scale} step="any" className="w-24" disabled={gradesLocked} value={gradeDraft[project.projectId] ?? (grade ?? '')} onChange={(e) => setGradeDraft({ ...gradeDraft, [project.projectId]: e.target.value })} />
+                          <Button variant="secondary" className="min-h-8 px-3" disabled={gradesLocked} busy={action.busy === project.projectId} onClick={() => void action.run(project.projectId, async () => {
                             const raw = gradeDraft[project.projectId]
                             const value = raw === undefined || raw === '' ? null : Number(raw)
                             await saveStaffGrade(db, classId, cycleId, project.projectId, value, '')
                             await data.reload()
                           })}>Salvar</Button>
                         </div>
+                        {gradesLocked && <p className="mt-2 text-xs text-slate-600">A nota fica fixa depois da publicação. Para corrigi-la, revogue a publicação na aba Publicação, com justificativa, e publique de novo.</p>}
                         <p className="mt-2">Pares ({Math.round(composition.peerWeight * 100)}%): {formatScore(stats.average)} · Servidor ({Math.round((1 - composition.peerWeight) * 100)}%): {formatScore(grade)} → <strong>Nota acadêmica: {formatScore(composed?.finalScore)}</strong></p>
                       </div>
                     )}

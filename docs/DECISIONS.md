@@ -195,3 +195,11 @@ O ruleset "Proteção da main" proíbe push direto, force push e exclusão da `m
 - **Correção urgente:** também passa por branch e PR. Desligar o ruleset é a saída de emergência e deve ser registrado.
 - **Check novo ou renomeado:** atualize a lista do ruleset na mesma alteração, senão os PRs ficam esperando um check que não existe.
 - **Action de terceiro:** só entra depois de liberada em Settings → Actions, com SHA completo.
+
+## 03/12/2026 — A nota do servidor fica fixa a partir da publicação
+
+A nota do servidor (`staffGrades`) só é gravada com o ciclo aberto, em edição ou encerrado. Para corrigi-la depois da publicação, o servidor revoga a publicação com justificativa, corrige e publica de novo; as duas transições ficam na auditoria. Motivo: [SEG-06](SEGURANCA.md#seg-06). A aba Resultados e o relatório leem a nota ao vivo, e a troca silenciosa fazia o relatório divergir da versão publicada, contra o que a proposta pede para notas publicadas. Consequências:
+
+- **Correção depois da publicação:** os alunos deixam de ver os resultados entre a revogação e a nova publicação.
+- **Ciclo arquivado:** a nota não muda mais.
+- **Nova informação que componha a nota:** deve seguir a mesma regra, fixa a partir da publicação.

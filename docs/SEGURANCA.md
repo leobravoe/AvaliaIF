@@ -493,6 +493,67 @@ npm run test:rules
 
 O bloco 'e-mail com "__" no voto do público geral' de `tests/security/rules.test.ts` cobre o SEG-05.
 
+## Rodada de 03/12/2026 (terceira)
+
+**Escopo:** sem foco definido. O código não mudou desde a rodada anterior; mudaram as configurações do GitHub e do Firebase (ver "Acompanhamento das lacunas"). A rodada foi às superfícies menos cobertas: agregações `count()` por papel, co-servidor imposto na criação da turma, valores numéricos extremos, o que o público geral vê depois da publicação e a nota do servidor depois da publicação. Feita nos emuladores (`demo-avaliaif`), com dados fictícios.
+
+**Papéis:** dono, co-servidor, servidor de outra turma, servidor incluído como co-servidor sem pedir, alunos ativos, aluno removido e visitante de fora.
+
+**Bateria base antes da rodada:** typecheck e build verdes, `test:unit` (55), `test:rules` (61) e `npm audit --omit=dev` sem vulnerabilidades. Depois da rodada: `test:unit` (55) e `test:rules` (62).
+
+### Mapa de ataque
+
+| Classe (OWASP API 2023 / Top 10 2025) | Onde no AvaliaIF | Resultado |
+| --- | --- | --- |
+| API3 / agregações `count()` | `publicEvaluations`, `publicProjects`, `assignments`, `evaluations`, `participants`, `members` (coleção e grupo) e `cycles`, por visitante, aluno ativo, aluno removido e servidor de outra turma | Só contam o que já podem listar: o próprio voto, a própria matrícula e as cópias dos projetos com a votação aberta. Os demais foram negados |
+| API5 BFLA / co-servidor | servidor cria turma com outro servidor em `editorEmails` | Permitido por desenho (ver pistas) |
+| API8 / tipos e limites | notas `NaN` e `Infinity` na avaliação e na nota do servidor; `-0` e `1e-300` | `NaN` e `Infinity` negados; `-0` e `1e-300` aceitos, dentro da escala |
+| A01 / público depois da publicação | visitante lendo a publicação ativa e o painel | Negado |
+| A04 / A09 Integridade e registro | nota do servidor alterada pelo dono ou co-servidor depois da publicação e no arquivamento | **SEG-06, corrigido** |
+| A02 / perfis | aluno trocando `role` para `staff` | Negado |
+| A03:2025, A08, agentes, transporte | `npm audit signatures` (849 assinaturas e 140 atestações), scripts de instalação (`@firebase/util`, `core-js`, `protobufjs`), pacotes RSC ausentes, Vite 8.4.0, `zizmor` sem achados, caracteres invisíveis só onde esperado, `tls-pq.mjs` | Sem mudança desde a rodada anterior |
+
+### SEG-06
+
+**Nota do servidor alterável depois da publicação, sem auditoria**
+
+| | |
+| --- | --- |
+| Severidade | Baixa (papel com gestão legítima; a versão publicada não muda) |
+| CWE / OWASP | CWE-778 (registro insuficiente) e CWE-284 (controle de acesso inadequado); A09:2025 Falhas de registro e alerta, A01:2025 |
+| Afetados | `firestore.rules` (`staffGrades`), `frontend/src/pages/staff/cycle/ResultsTab.tsx` |
+| Teste | `tests/security/rules.test.ts`, bloco "nota do servidor depois da publicação" |
+
+**Causa raiz.** A regra de `staffGrades` aceitava a gravação do dono e dos co-servidores em qualquer situação do ciclo, sem registro de quem mudou. A aba Resultados mostrava o campo editável também com o ciclo publicado ou arquivado.
+
+**Exploração.** Depois da publicação, um co-servidor troca a nota do servidor de um projeto. A publicação guarda a nota antiga, mas a aba Resultados e o relatório "Notas consolidadas" (exportado em CSV, Excel e PDF) leem `staffGrades` ao vivo e passam a mostrar a nova, sem registro na auditoria. A proposta pede que notas publicadas não sejam alteradas em silêncio e que operações críticas fiquem na auditoria (RN31).
+
+**Evidência (antes).** Na sonda, o co-servidor gravou a nota com o ciclo publicado e com o ciclo arquivado. O teste novo falhou nas regras antigas com "Expected request to fail, but it succeeded" na primeira tentativa do co-servidor depois da publicação (`rules.test.ts:1046`).
+
+**Correção.** A nota do servidor só é gravada com o ciclo aberto, em edição ou encerrado. Para corrigi-la depois da publicação, o servidor revoga a publicação com justificativa, o que fica na auditoria (`cycle.revoke`), corrige a nota e publica de novo (`cycle.publish`). Na aba Resultados, o campo fica desabilitado depois da publicação, com essa orientação.
+
+**Evidência (depois).** O teste passa: dono e co-servidor gravam com o ciclo aberto e encerrado; depois da publicação, os dois recebem negado; depois da revogação, o co-servidor corrige; a nova publicação traz a nota corrigida; com o ciclo arquivado, a gravação é negada. No navegador, com os emuladores e o seed, o ciclo publicado mostra os cinco campos desabilitados e a orientação.
+
+**Resíduo aceito.** Antes da publicação, a nota continua sem registro de quem a gravou, como as demais configurações do servidor. As notas já gravadas em ciclos publicados ficam como estão; só deixam de mudar.
+
+### Pistas descartadas
+
+- **Co-servidor imposto na criação da turma:** um servidor pode criar uma turma com outro servidor em `editorEmails`, e ela aparece no painel do incluído. É o mesmo poder que o dono já tem ao incluir co-servidores, sem aceite. A tela mostra a etiqueta "Compartilhada" e o e-mail do responsável, e o incluído não perde acesso a nada.
+- **Aluno removido lendo as cópias dos projetos:** com a votação pública ligada, ele é público geral, como registrado nas rodadas de 02/12/2026.
+- **E-mails no bundle e caracteres invisíveis:** os exemplos fictícios do placeholder e o BOM das colagens e do CSV, já conhecidos; o BOM aparece também no teste de colagem acrescentado no SEG-03.
+
+### Lacunas residuais
+
+- **Co-servidor sem aceite e sem saída própria:** o incluído não confirma a inclusão nem se retira da turma; só o responsável altera a lista. Fica como decisão de produto.
+
+### Como reproduzir
+
+```powershell
+npm run test:rules
+```
+
+O bloco "nota do servidor depois da publicação" de `tests/security/rules.test.ts` cobre o SEG-06.
+
 ## Acompanhamento das lacunas
 
 Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualize a linha e registre no ROADMAP.
@@ -512,3 +573,4 @@ Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualiz
 | Criptografia pós-quântica no transporte | Do provedor. Em 03/12/2026, troca de chaves X25519MLKEM768 em todos os hosts do app; certificados e tokens ainda clássicos. Repetir `tls-pq.mjs` a cada rodada |
 | HSTS e cabeçalhos no GitHub Pages | Aceita: o Pages não permite cabeçalhos; HTTPS por redirecionamento 301 e "Enforce HTTPS" |
 | TLS 1.0 e 1.1 nos serviços do Google | Do provedor: aceitos para clientes antigos; navegadores atuais não os negociam |
+| Co-servidor sem aceite e sem saída própria | Aberta: decisão de produto. A tela já identifica a turma compartilhada e o responsável |
