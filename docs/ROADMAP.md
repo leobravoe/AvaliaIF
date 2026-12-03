@@ -269,6 +269,16 @@ Próxima pendência: homologar o ciclo completo com contas reais.
 
 Próxima pendência: homologar o ciclo completo com contas reais.
 
+## Sétima rodada de pentest (03/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Rodada registrada em [SEGURANCA](SEGURANCA.md), nas superfícies menos cobertas: agregações `count()`, co-servidor imposto, valores numéricos extremos, público depois da publicação e nota do servidor. **SEG-06 (baixa):** a nota do servidor mudava depois da publicação, sem auditoria, e o relatório lia o valor novo. A regra passa a aceitar a nota só com o ciclo aberto, em edição ou encerrado; a correção depois da publicação passa pela revogação justificada. A aba Resultados desabilita o campo | Teste novo falhando nas regras antigas e passando nas novas. Sondas negadas: contagens fora do que cada papel lista, `NaN` e `Infinity`, visitante lendo a publicação, aluno trocando o papel. No navegador, com os emuladores e o seed, o ciclo publicado mostra os campos desabilitados. `test:unit` (55), `test:rules` (62), typecheck e build |
+
+Regras publicadas antes do merge.
+
+Próxima pendência: homologar o ciclo completo com contas reais.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

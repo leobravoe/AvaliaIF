@@ -36,6 +36,7 @@ import {
   publishResults,
   reopenCycle,
   revokePublication,
+  archiveCycle,
   saveEvaluation,
   updateCycleConfig,
   waiveAssignment,
@@ -1026,6 +1027,36 @@ describe('resultados abertos à turma', () => {
     expect((await loadPublishedResults(s.db, s, classId, cycleId, second.publicationId)).board).toHaveLength(5)
     const audit = await getDocs(query(collection(staff.db, 'classes', classId, 'auditLogs'), where('action', '==', 'cycle.visibility')))
     expect(audit.docs.map((item) => item.data().reason)).toEqual(['Turma pediu para comparar'])
+  })
+})
+
+// SEG-06: a nota do servidor mudava depois da publicação, sem auditoria, e o relatório lia o valor novo.
+describe('nota do servidor depois da publicação', () => {
+  it('fica fixa com a publicação e no arquivamento; muda de novo só depois da revogação justificada', async () => {
+    const { classId, cycleId } = await seedClass(staff, { settings: { academicComposition: { enabled: true, peerWeight: 0.5, publishToStudents: true } } })
+    for (let n = 1; n <= 30; n += 1) await submitAll(n, classId, cycleId)
+    // Com o ciclo aberto ou encerrado, o servidor registra a nota normalmente.
+    await assertSucceeds(saveStaffGrade(staff.db, classId, cycleId, 'p1', 7, ''))
+    await closeCycle(staff.db, staff, classId, cycleId)
+    await assertSucceeds(saveStaffGrade(staff.db, classId, cycleId, 'p1', 8, ''))
+    await publishResults(staff.db, staff, classId, cycleId, { reason: '' })
+    await setClassEditors(staff.db, staff, classId, ['colega@ifsc.edu.br'])
+    const colleague = person(env, 'colega', 'colega@ifsc.edu.br')
+    // Publicado: nem o dono nem o co-servidor trocam a nota em silêncio.
+    await assertFails(saveStaffGrade(colleague.db, classId, cycleId, 'p1', 2, ''))
+    await assertFails(saveStaffGrade(staff.db, classId, cycleId, 'p1', 2, ''))
+    await assertFails(saveStaffGrade(staff.db, classId, cycleId, 'p3', 2, ''))
+    // Revogação justificada (auditada) devolve o ciclo a "encerrado" e libera a correção.
+    await revokePublication(staff.db, staff, classId, cycleId, 'Correção da nota do servidor')
+    await assertSucceeds(saveStaffGrade(colleague.db, classId, cycleId, 'p1', 9, ''))
+    const { publicationId } = await publishResults(staff.db, staff, classId, cycleId, { reason: 'Nota corrigida' })
+    await archiveCycle(staff.db, staff, classId, cycleId, 'Fim do semestre')
+    await assertFails(saveStaffGrade(colleague.db, classId, cycleId, 'p1', 2, ''))
+    // A nota guardada é a da última publicação.
+    const grade = (await getDoc(doc(staff.db, 'classes', classId, 'cycles', cycleId, 'staffGrades', 'p1'))).data()
+    expect(grade?.grade).toBe(9)
+    const s = student(1)
+    expect((await loadPublishedResults(s.db, s, classId, cycleId, publicationId)).results[0]?.academic?.staffScore).toBe(9)
   })
 })
 

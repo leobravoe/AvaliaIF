@@ -777,9 +777,12 @@ service cloud.firestore {
           allow delete: if false;
         }
 
+        // Nota do servidor: fixa a partir da publicação. Para corrigi-la, a publicação é revogada
+        // com justificativa (auditada) e publicada de novo (SEG-06).
         match /staffGrades/{projectId} {
           allow read: if isOwner(classId);
           allow write: if isOwner(classId)
+            && cycleData(classId, cycleId).status in ['open', 'editing', 'closed']
             && request.resource.data.keys().hasOnly(['grade', 'comment', 'updatedAt'])
             && (request.resource.data.grade == null
                 || (request.resource.data.grade is number && request.resource.data.grade >= 0
