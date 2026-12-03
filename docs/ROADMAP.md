@@ -310,7 +310,9 @@ Próxima pendência: homologar o ciclo completo com contas reais.
 
 Bateria: `test:unit` 58, `test:rules` 64, typecheck e build verdes.
 
-Próxima pendência: conferir a CSP no site publicado e concluir a limpeza da conta do GitHub (token expirado e acesso do app Render), que pedem a passkey do responsável.
+Conferido depois da publicação: no site, com a conta real, o login pela janela do Google e as páginas do servidor funcionam sem violações de CSP no console. Conta do GitHub: apps OAuth sem uso revogados, token expirado excluído e app Render restrito a outro repositório, sem acesso ao AvaliaIF.
+
+Próxima pendência: acompanhar os ciclos reais e repetir o `/pentest` a cada mudança relevante.
 
 ## Etapa 11 — implantação
 
