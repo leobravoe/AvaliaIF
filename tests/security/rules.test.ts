@@ -697,6 +697,22 @@ describe('votação do público geral', () => {
   })
 })
 
+describe('e-mail com "__" no voto do público geral', () => {
+  // SEG-05: a leitura do próprio voto ainda inexistente conferia que o id tivesse exatamente três
+  // partes separadas por "__". Um e-mail com "__" gera uma quarta, e o aluno de fora não votava.
+  it('o aluno de fora com "__" no e-mail vota e relê o voto; outro aluno não lê o voto dele', async () => {
+    const { classId, cycleId } = await seedClass(staff, { settings: { publicVoting: true } })
+    const odd = person(env, 'fora6', 'maria__souza@aluno.ifsc.edu.br')
+    await savePublicEvaluation(odd.db, odd, classId, cycleId, 'p2', { scores: fullScores(), feedback })
+    await assertSucceeds(getDoc(doc(odd.db, 'classes', classId, 'cycles', cycleId, 'publicEvaluations', publicEvaluationId('p3', odd.email))))
+    expect((await listPublicEvaluations(staff.db, classId, cycleId)).map((item) => item.evaluatorEmail)).toEqual([odd.email])
+    // Ids forjados continuam recusados: o e-mail de outro, ou o próprio com um projeto embutido.
+    const other = person(env, 'fora7', 'souza@aluno.ifsc.edu.br')
+    await assertFails(getDoc(doc(other.db, 'classes', classId, 'cycles', cycleId, 'publicEvaluations', publicEvaluationId('p2', odd.email))))
+    await assertFails(getDoc(doc(other.db, 'classes', classId, 'cycles', cycleId, 'publicEvaluations', `pub__p2__maria__${other.email}`)))
+  })
+})
+
 describe('identificadores no documento do ciclo', () => {
   // SEG-01: o ciclo é lido por toda a turma e, com votação aberta, por qualquer aluno IFSC.
   // Nenhum campo dele pode carregar e-mail de aluno (atribuição de quem avaliou ou foi dispensado).

@@ -251,6 +251,16 @@ Regras publicadas antes do merge, porque o painel do aluno passa a ler `publicPr
 
 Próxima pendência: homologar o ciclo completo com contas reais.
 
+## Sexta rodada de pentest (03/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Rodada registrada em [SEGURANCA](SEGURANCA.md), sobre o código do SEG-03 e do SEG-04 e superfícies vizinhas. **SEG-05 (baixa):** aluno de fora com `__` no e-mail não votava como público geral, porque a regra do voto dividia o id em exatamente três partes. A regra passa a reconstruir o id esperado com o e-mail do token. O prompt ganhou os itens "lotes que leem um documento por item" e "ids compostos com e-mail", e o aviso sobre emuladores presos no Windows | Teste novo falhando nas regras antigas (`evaluation error at L748`) e passando nas novas, com ids forjados recusados. Sondas negadas: cópias criadas por papel indevido, com campo extra ou sobrescritas com o ciclo aberto; visitante depois de desligar a votação. Publicação com 15 projetos concluída. `test:unit` (55), `test:rules` (61), typecheck e build |
+
+Regras publicadas antes do merge.
+
+Próxima pendência: homologar o ciclo completo com contas reais.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

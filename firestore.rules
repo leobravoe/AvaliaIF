@@ -746,7 +746,10 @@ service cloud.firestore {
           }
 
           allow get: if isOwner(classId)
-            || (resource == null && isStudent() && evalId.split('__').size() == 3 && evalId.split('__')[2] == myEmail())
+            // Voto ainda inexistente: o id precisa ser o do próprio aluno. O projeto não tem "_" (ver
+            // projects), então é a segunda parte; o e-mail pode conter "__" (SEG-05).
+            || (resource == null && isStudent() && evalId.split('__').size() >= 3
+                && evalId == 'pub__' + evalId.split('__')[1] + '__' + myEmail())
             || (resource != null && isStudent() && resource.data.evaluatorEmail == myEmail());
           allow list: if isOwner(classId) || (isStudent() && resource.data.evaluatorEmail == myEmail());
           allow create: if publicWritable(0) && request.resource.data.createdAt == request.time;
