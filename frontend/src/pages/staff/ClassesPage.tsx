@@ -9,7 +9,7 @@ import { createClass, listOwnClasses } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
 import { Alert, Badge, Button, Card, Checkbox, ColorDot, Empty, Modal, Spinner, cx } from '../../components/ui/index.tsx'
 import { ClassForm } from './ClassForm.tsx'
-import createClassVideo from '../../assets/criar-turma.mp4'
+import { HelpVideo } from '../../components/ui/HelpVideo.tsx'
 
 const ClassesPage = () => {
   const actor = useActor()
@@ -84,7 +84,7 @@ const ClassesPage = () => {
         </ol>
         <details className="mt-3 rounded-lg border border-slate-200 bg-slate-50 text-sm">
           <summary className="cursor-pointer px-3 py-2 font-semibold text-brand-700">Ver em vídeo: criar a turma e adicionar outro servidor</summary>
-          <video className="w-full rounded-b-lg" src={createClassVideo} controls muted playsInline preload="metadata" aria-label="Vídeo: como criar uma turma, preencher os dados e adicionar outro servidor com acesso. Ambiente de teste com dados fictícios." />
+          <HelpVideo id="criar-turma" className="rounded-b-lg" label="Vídeo: como criar uma turma, preencher os dados e adicionar outro servidor com acesso. Ambiente de teste com dados fictícios." />
         </details>
       </Card>
     </>

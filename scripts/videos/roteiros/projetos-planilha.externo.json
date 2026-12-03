@@ -1,0 +1,51 @@
+{
+  "descricao": "Parte da planilha do vídeo projetos-planilha. Imagens em dados-locais/videos/projetos-planilha/externo/, capturadas no Chrome em 1920 px de largura com scripts/videos/externo/borrar-planilha.js aplicado. Posições (to) em pixels da imagem.",
+  "cenas": [
+    {
+      "imagem": "01-planilha.png",
+      "passo": "1",
+      "legenda": "Na planilha dos grupos, clique na célula do título Grupo e segure o botão do mouse.",
+      "nota": "Nomes dos alunos borrados",
+      "acoes": [
+        { "kind": "jump", "to": [520, 520] },
+        { "kind": "hold", "seconds": 1.4 },
+        { "kind": "move", "to": [184, 176], "seconds": 1.2 },
+        { "kind": "hold", "seconds": 0.3 },
+        { "kind": "press" },
+        { "kind": "hold", "seconds": 0.5 }
+      ]
+    },
+    {
+      "imagem": "02-selecao-meio.png",
+      "passo": "2",
+      "legenda": "Arraste até a categoria do último grupo: Grupo, Nome e Categoria ficam selecionados.",
+      "nota": "Nomes dos alunos borrados",
+      "acoes": [
+        { "kind": "move", "to": [597, 436], "seconds": 1.0 },
+        { "kind": "hold", "seconds": 0.2 }
+      ]
+    },
+    {
+      "imagem": "03-selecao-fim.png",
+      "passo": "2",
+      "legenda": "Arraste até a categoria do último grupo: Grupo, Nome e Categoria ficam selecionados.",
+      "nota": "Nomes dos alunos borrados",
+      "acoes": [
+        { "kind": "move", "to": [592, 712], "seconds": 0.9 },
+        { "kind": "hold", "seconds": 0.4 },
+        { "kind": "release" },
+        { "kind": "hold", "seconds": 0.6 }
+      ]
+    },
+    {
+      "imagem": "03-selecao-fim.png",
+      "passo": "3",
+      "legenda": "Copie a seleção com Ctrl + C.",
+      "nota": "Nomes dos alunos borrados",
+      "acoes": [
+        { "kind": "keys", "keys": ["Ctrl", "C"], "label": "copiar", "seconds": 1.8 },
+        { "kind": "hold", "seconds": 0.4 }
+      ]
+    }
+  ]
+}

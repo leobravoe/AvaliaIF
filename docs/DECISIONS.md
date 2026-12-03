@@ -162,3 +162,13 @@ Todo `Modal` fecha com um clique no fundo escurecido, além do Esc e do X. O cli
 - `dirty`: com conteúdo digitado, o fundo e o Esc pedem "Descartar o que foi preenchido?". Está nos modais de formulário: nova turma, novo ciclo, importar projetos, editar projeto, dispensa, pausa, prorrogação e as justificativas da publicação.
 
 O X e os botões Cancelar continuam fechando direto, porque são escolhas explícitas.
+
+## 02/12/2026 — Vídeos de ajuda gerados por scripts, com versão de celular
+
+Os vídeos de passo a passo deixam de ser gravações manuais. Roteiros e configuração ficam no repositório (`scripts/videos/`) e o protocolo em [VIDEOS](VIDEOS.md). Motivo: a interface muda com frequência, e um vídeo desatualizado ensina o caminho errado. Consequências:
+
+- **Regravar é rodar dois comandos:** a parte do AvaliaIF é capturada nos emuladores, com dados fictícios; só as telas de sites externos (SIGAA, planilha) precisam de captura manual.
+- **Duas versões por vídeo:** computador e celular. O `HelpVideo` escolhe pela largura da tela, então quem usa o celular vê os botões onde eles estão no layout de celular.
+- **Dados reais só borrados:** nas telas externas, nomes, fotos, matrículas, usuários e e-mails são borrados na própria página antes da captura. As capturas ficam fora do Git (`dados-locais/`); só o MP4 final entra no repositório.
+- **Ferramentas de desenvolvimento:** `playwright-core` (com o Chrome instalado) para a captura; Python com Pillow e ffmpeg para a montagem. Nada disso vai para o front-end publicado.
+

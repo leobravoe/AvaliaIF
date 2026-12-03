@@ -1,0 +1,66 @@
+{
+  "fps": 25,
+  "transicao": 0.3,
+  "crf": 27,
+  "pastaQuadros": "dados-locais/videos",
+  "pastaSaida": "frontend/src/assets/videos",
+  "app": "http://localhost:5173",
+  "cores": { "faixa": "#0f3d2e", "numero": "#22c55e", "nota": "#a7f3d0", "cartaoFundo": "#f8fafc", "cartaoTitulo": "#0f3d2e", "cartaoTexto": "#1e293b", "cartaoNota": "#475569", "clique": "#e11d48" },
+  "fontes": { "normal": "C:/Windows/Fonts/segoeui.ttf", "negrito": "C:/Windows/Fonts/segoeuib.ttf" },
+  "dispositivos": {
+    "computador": { "largura": 1280, "altura": 720, "escala": 1.5, "faixa": 120, "legenda": 38, "cursor": 2.2 },
+    "celular": { "largura": 390, "altura": 620, "escala": 2, "faixa": 250, "legenda": 38, "toque": 30 }
+  },
+  "videos": [
+    {
+      "id": "criar-turma",
+      "titulo": "Criar a turma e adicionar outro servidor",
+      "partes": ["app"],
+      "resumo": [
+        "Minhas turmas → Nova turma → dados da turma → Criar turma",
+        "Dados da turma → Servidores com acesso → e-mail @ifsc.edu.br → Adicionar",
+        "Só o responsável adiciona ou remove colegas. Próximo passo: aba Alunos."
+      ]
+    },
+    {
+      "id": "sigaa-participantes",
+      "titulo": "Importar os alunos pela lista de Participantes do SIGAA",
+      "partes": ["externo", "app"],
+      "resumo": [
+        "SIGAA → turma → Participantes → selecione de \"Professores\" ao último aluno → Ctrl + C",
+        "AvaliaIF → turma → Alunos → \"Cole aqui a lista do SIGAA\" → Ctrl + V → Confirmar importação",
+        "O texto é lido no seu navegador. E-mails pessoais do SIGAA são ignorados."
+      ]
+    },
+    {
+      "id": "projetos-planilha",
+      "titulo": "Importar os projetos colando os grupos da planilha",
+      "partes": ["externo", "app"],
+      "resumo": [
+        "Planilha → selecione Grupo, Nome e Categoria → Ctrl + C",
+        "AvaliaIF → ciclo → Projetos → Importar projetos → Ctrl + V → Importar",
+        "Nomes diferentes do cadastro aparecem na prévia para você corrigir."
+      ]
+    },
+    {
+      "id": "aluno-avaliar",
+      "titulo": "Como o aluno avalia um projeto",
+      "partes": ["app"],
+      "resumo": [
+        "Minhas turmas → ciclo → Avaliar → nota em cada critério → feedback → Enviar",
+        "Rascunho salva sem enviar. Até o prazo, Editar reabre a avaliação.",
+        "Os comentários chegam à equipe sem o nome de quem avaliou."
+      ]
+    },
+    {
+      "id": "aluno-resultados",
+      "titulo": "Como o aluno confere os resultados",
+      "partes": ["app"],
+      "resumo": [
+        "Ciclo → Ver resultados publicados → Meu projeto → notas, gráficos e comentários",
+        "Todos os projetos → categoria → tabela por critério → comparar com outros projetos",
+        "O que aparece depende da visibilidade escolhida pelo servidor."
+      ]
+    }
+  ]
+}

@@ -217,6 +217,17 @@ Ciclos já abertos só passam a mostrar os nomes ao público geral depois de uma
 
 Próxima pendência: homologar o ciclo completo com contas reais.
 
+## Vídeos regravados, com versão de celular (02/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Protocolo dos vídeos em [VIDEOS](VIDEOS.md). Os cinco vídeos de ajuda (criar turma, importar do SIGAA, importar projetos da planilha, avaliar e conferir os resultados) foram regravados com a interface atual, por scripts versionados em `scripts/videos/`: configuração (`videos.json`), roteiros com legendas, captura automática do AvaliaIF nos emuladores (`npm run videos:capturar`) e montagem com mouse animado, toque, atalhos, transições e cartões (`npm run videos:montar`) | Captura das duas versões nos emuladores com o seed e alunos fictícios. Folhas de contato de cada vídeo conferidas: legendas, ponto do clique e do toque, cartões. Telas do SIGAA e da planilha conferidas uma a uma, sem nome, foto, matrícula, usuário ou e-mail legível |
+| Cada vídeo tem versão de computador (1920 × 1200) e de celular (780 × 1490, layout de celular com toque). O componente `HelpVideo` troca para a versão de celular abaixo de 640 px. No SIGAA e na planilha, o celular mostra a tela do computador ampliada, e a parte do AvaliaIF volta ao layout de celular | No navegador: em 1280 px a página carrega `*-computador.mp4`; em 375 px, `*-celular.mp4`, sem rolagem lateral. Typecheck, testes e build |
+
+Na versão de celular, a prévia da importação de projetos espreme a coluna dos nomes dos integrantes; ajuste de layout a avaliar.
+
+Próxima pendência: homologar o ciclo completo com contas reais.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
