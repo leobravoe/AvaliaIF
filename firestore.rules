@@ -688,16 +688,18 @@ service cloud.firestore {
           allow delete: if false;
         }
 
-        // ----- Cópia pública dos projetos (sem e-mails), gravada na abertura -----
+        // ----- Cópia pública dos projetos (nomes dos integrantes, sem e-mails), gravada na abertura -----
         match /publicProjects/{projectId} {
           allow read: if isOwner(classId)
             || (isStudent() && publicVotingOn(cycleData(classId, cycleId)) && studentVisibleStatus(cycleData(classId, cycleId).status));
           allow create, update: if isOwner(classId)
             && cycleData(classId, cycleId).status == 'opening'
             && exists(/databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId)/projects/$(projectId))
-            && request.resource.data.keys().hasOnly(['title', 'description', 'teamName', 'category', 'imageUrl', 'repositoryUrl',
+            && request.resource.data.keys().hasOnly(['title', 'description', 'teamName', 'category', 'memberNames', 'imageUrl', 'repositoryUrl',
                  'applicationUrl', 'videoUrl', 'instructions', 'order', 'updatedAt'])
             && str(request.resource.data.title, 1, 200)
+            && (!('memberNames' in request.resource.data)
+                || (request.resource.data.memberNames is list && request.resource.data.memberNames.size() <= 20))
             && request.resource.data.updatedAt == request.time;
           allow delete: if isOwner(classId) && cycleData(classId, cycleId).status in ['draft', 'opening', 'editing'];
         }

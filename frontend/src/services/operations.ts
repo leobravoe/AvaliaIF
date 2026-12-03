@@ -495,7 +495,7 @@ interface OpenOptions {
  * "open" com o total esperado e auditoria. Repetir após uma interrupção não duplica atribuições.
  */
 /**
- * Mantém a cópia pública dos projetos (sem e-mails dos integrantes) quando o ciclo aceita votos do
+ * Mantém a cópia pública dos projetos (com os nomes dos integrantes, sem e-mails) quando o ciclo aceita votos do
  * público geral; sem essa opção, remove a cópia. Executada com o ciclo em "opening".
  */
 const syncPublicProjects = async (db: Firestore, classId: string, cycleId: string, publicVoting: boolean) => {
@@ -510,6 +510,8 @@ const syncPublicProjects = async (db: Firestore, classId: string, cycleId: strin
         description: project.description,
         teamName: project.teamName,
         category: projectCategory(project),
+        // Sem nome cadastrado, o projeto guarda o e-mail no lugar; esse não entra na cópia pública.
+        memberNames: project.memberNames.filter((name) => name && !name.includes('@')),
         imageUrl: project.imageUrl,
         repositoryUrl: project.repositoryUrl,
         applicationUrl: project.applicationUrl,

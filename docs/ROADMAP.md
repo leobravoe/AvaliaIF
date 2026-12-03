@@ -204,6 +204,16 @@ Próxima pendência: homologar o ciclo completo com contas reais.
 
 Próxima pendência: homologar o ciclo completo com contas reais.
 
+## Integrantes na tela de avaliação (02/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| A tela de avaliação mostra "Integrantes: …" abaixo da equipe e da categoria, para o aluno da turma, a visão do aluno do servidor e o público geral. `publicProjects` passa a levar `memberNames` (até 20, nas regras), sem as entradas em que o projeto guardou o e-mail no lugar do nome. Decisão registrada em [DECISIONS](DECISIONS.md) | `test:rules` (57 de 57), com dois testes: a cópia pública traz os nomes da equipe e descarta um e-mail guardado como nome, sem nenhum `@`. `test:unit` (53) e typecheck. No navegador, com emuladores: aluno da turma no computador e aluno de fora (público geral) em 375 px veem os seis nomes, sem rolagem lateral |
+
+Ciclos já abertos só passam a mostrar os nomes ao público geral depois de uma reabertura, porque a cópia pública é gravada nesse momento. Regras publicadas antes do merge, porque o front-end passa a enviar `memberNames` na cópia pública.
+
+Próxima pendência: homologar o ciclo completo com contas reais.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
