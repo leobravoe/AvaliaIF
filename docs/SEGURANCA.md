@@ -435,6 +435,64 @@ npm run test:unit
 
 Os blocos "e-mails dos integrantes nos projetos" e "abertura com muitos projetos" de `tests/security/rules.test.ts` cobrem o SEG-03 e o SEG-04; "lotes por projeto (SEG-04)" de `tests/unit/shared.test.ts` cobre o agrupamento.
 
+## Rodada de 03/12/2026 (segunda)
+
+**Escopo:** sem foco definido. Desde a rodada anterior, só mudaram as correções do SEG-03 e do SEG-04: a cópia dos projetos lida pela turma, a criação de cópias faltantes depois da abertura, a leitura do próprio `participants` e os lotes agrupados por projeto. A rodada foi a esse código e a duas superfícies vizinhas, pouco cobertas: outras operações em lote que poderiam bater no limite de acessos das regras, e ids compostos com e-mail. Feita nos emuladores (`demo-avaliaif`), com dados fictícios.
+
+**Papéis:** dono, co-servidor, servidor de outra turma, alunos ativos, aluno da turma e visitante com `__` no e-mail, e um ciclo de 30 alunos em 15 equipes.
+
+**Bateria base antes da rodada:** typecheck e build verdes, `test:unit` (55), `test:rules` (60) e `npm audit --omit=dev` sem vulnerabilidades. Depois da rodada: `test:unit` (55) e `test:rules` (61).
+
+### Mapa de ataque
+
+| Classe (OWASP API 2023 / Top 10 2025) | Onde no AvaliaIF | Resultado |
+| --- | --- | --- |
+| API5 BFLA / API3 BOPLA no código novo | cópia criada por servidor de outra turma, por aluno, para projeto inexistente, com `memberEmails` embutido; co-servidor sobrescrevendo cópia com o ciclo aberto | Negado nos cinco casos |
+| A01 / votação desligada na edição | visitante lendo e contando as cópias e lendo o ciclo depois que a votação pública é desligada numa reabertura; colega continua lendo | Negado ao visitante; colega lê as 5 cópias |
+| A10:2025 Limite de acessos em outros lotes | publicação com 15 projetos e painel aberto; dispensas em massa; importação e duplicação de projetos | Sem achado: a publicação lê sempre o mesmo documento por item, e as dispensas usam uma transação por atribuição |
+| A10:2025 / A07 Ids compostos com e-mail | aluno da turma e visitante com `__` no e-mail | **SEG-05, corrigido** (o aluno da turma não era afetado) |
+| A03:2025, A08, agentes, transporte | `npm audit signatures`, scripts de instalação, `zizmor`, arquivos versionados, `tls-pq.mjs` | Sem mudança desde a rodada anterior |
+
+### SEG-05
+
+**Aluno de fora com "__" no e-mail não votava como público geral**
+
+| | |
+| --- | --- |
+| Severidade | Baixa (sem perda de sigilo ou integridade) |
+| CWE / OWASP | CWE-1286 (validação inadequada da estrutura sintática da entrada); A10:2025 Mishandling of Exceptional Conditions |
+| Afetados | `firestore.rules` (`publicEvaluations`, `allow get`) |
+| Teste | `tests/security/rules.test.ts`, bloco 'e-mail com "__" no voto do público geral' |
+
+**Causa raiz.** Antes de votar, `savePublicEvaluation` lê o próprio voto, que ainda não existe, pelo id `pub__projeto__e-mail`. A regra conferia que o id se dividisse em exatamente três partes por `__` e que a terceira fosse o e-mail do token. As regras aceitam `_` no e-mail institucional, e um e-mail com `__` gera uma quarta parte.
+
+**Exploração.** Não há atacante: um aluno IFSC de fora da turma com e-mail como `maria__souza@aluno.ifsc.edu.br` abre o ciclo público e recebe "permissão negada" ao votar. O aluno da turma com o mesmo formato avalia normalmente, porque as regras das avaliações reconstroem o id em vez de dividi-lo.
+
+**Evidência (antes).** O teste novo falhou com `evaluation error at L748:25 for 'get'`. Na sonda, o membro com `__` enviou a avaliação, e o visitante com `__` teve negados o voto e a leitura do próprio voto.
+
+**Correção.** A regra reconstrói o id esperado: `evalId == 'pub__' + evalId.split('__')[1] + '__' + myEmail()`. O id do projeto não contém `_` (as regras de `projects` exigem `[a-z0-9-]`), então a segunda parte é sempre o projeto, e o resto precisa ser exatamente o e-mail do token.
+
+**Evidência (depois).** O visitante com `__` vota, relê o próprio voto inexistente de outro projeto, e o servidor vê um voto dele. Outro aluno não lê esse voto, nem pelo id legítimo nem por um id forjado que embute parte do e-mail (`pub__p2__maria__souza@…`, lido por `souza@…`).
+
+**Resíduo aceito.** Nenhum.
+
+### Pistas descartadas
+
+- **Publicação com muitos projetos:** a regra de `results`, `board` e `overview` lê a publicação e o ciclo, os mesmos documentos para todos os itens. Com 15 projetos, a publicação concluiu e o aluno carregou o painel com 15 projetos.
+- **Dispensa de vários alunos:** `waiveStudents` grava uma transação por atribuição, cada uma com a própria auditoria, e não acumula acessos.
+
+### Lacunas residuais
+
+Sem lacunas novas. O prompt ganhou dois itens de superfície (lotes que leem um documento por item e ids compostos com e-mail) e um aviso sobre emuladores presos no Windows.
+
+### Como reproduzir
+
+```powershell
+npm run test:rules
+```
+
+O bloco 'e-mail com "__" no voto do público geral' de `tests/security/rules.test.ts` cobre o SEG-05.
+
 ## Acompanhamento das lacunas
 
 Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualize a linha e registre no ROADMAP.
