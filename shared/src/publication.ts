@@ -86,11 +86,11 @@ const sortedTexts = (values: string[]): string[] =>
 /**
  * Resultado de um projeto para um público: sem identificadores de avaliação, com a moderação
  * aplicada, comentários em ordem alfabética e retenção de distribuição e comentários abaixo do
- * mínimo de avaliações.
+ * mínimo de avaliações. `forceWithheld` retém também um recorte que atingiu o mínimo (SEG-07).
  */
-const toAudienceResult = (project: ProjectReview | undefined, input: BuildPublicationInput): AudienceResult => {
+const toAudienceResult = (project: ProjectReview | undefined, input: BuildPublicationInput, forceWithheld = false): AudienceResult => {
   const count = project?.statistics?.validEvaluations ?? 0
-  const withheld = count < input.minEvaluations
+  const withheld = forceWithheld || count < input.minEvaluations
   const visible = (project?.feedback ?? []).map((item) => ({
     strengths: input.moderation[item.evaluationId]?.hideStrengths ? '' : item.strengths,
     improvements: input.moderation[item.evaluationId]?.hideImprovements ? '' : item.improvements,
@@ -152,6 +152,13 @@ const buildPublication = <T>(input: BuildPublicationInput, createdAt: T) => {
   const audiences = Object.entries(input.audiences ?? {}) as Array<[EvaluationAudience, AudienceReview]>
   const results: Array<PublishedProjectResult<T>> = input.projects.map((project) => {
     const main = toAudienceResult(project, input)
+    const slices = audiences.map(([audience, review]) => [audience, review.projects.find((item) => item.projectId === project.projectId)] as const)
+    // Um recorte com avaliações abaixo do mínimo seria reconstruído subtraindo os outros recortes do
+    // resultado principal. Nesse caso, todos os recortes do projeto retêm distribuição e comentários (SEG-07).
+    const smallSlice = slices.some(([, item]) => {
+      const count = item?.statistics?.validEvaluations ?? 0
+      return count > 0 && count < input.minEvaluations
+    })
     const academic = input.composition.enabled && input.composition.publishToStudents
       ? academicGrade(project.statistics?.average ?? null, input.staffGrades[project.projectId] ?? null, input.composition.peerWeight)
       : null
@@ -163,8 +170,8 @@ const buildPublication = <T>(input: BuildPublicationInput, createdAt: T) => {
       audienceEmails: [...project.memberEmails].sort(),
       version: input.version,
       ...main,
-      byAudience: audiences.length
-        ? Object.fromEntries(audiences.map(([audience, review]) => [audience, toAudienceResult(review.projects.find((item) => item.projectId === project.projectId), input)]))
+      byAudience: slices.length
+        ? Object.fromEntries(slices.map(([audience, item]) => [audience, toAudienceResult(item, input, smallSlice)]))
         : null,
       academic,
       createdAt,

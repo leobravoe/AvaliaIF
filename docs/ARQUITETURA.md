@@ -69,7 +69,7 @@ A abertura ocorre em três fases: congelar (`opening`), gravar participantes e a
 
 1. O navegador do servidor recalcula a apuração a partir dos documentos armazenados. Qualquer inconsistência de contadores, atribuições, versões de critério ou pendências bloqueia a publicação.
 2. Grava a publicação como `preparing`. Enquanto isso, nenhum aluno lê a publicação nem seus resultados.
-3. Grava resultados e panorama já filtrados pela visibilidade, moderação e mínimo de avaliações, com os comentários em ordem alfabética.
+3. Grava resultados e panorama já filtrados pela visibilidade, moderação e mínimo de avaliações, com os comentários em ordem alfabética. Se um recorte por público de um projeto fica abaixo do mínimo, todos os recortes desse projeto retêm distribuição e comentários, para que o retido não seja reconstruído por diferença ([SEG-07](SEGURANCA.md#seg-07)).
 4. Num único lote: publicação `complete`, ciclo apontando para ela e auditoria. Uma falha antes deste passo deixa a última versão completa visível, ou nenhuma.
 
 ## Limites e custos medidos

@@ -7,6 +7,7 @@ import {
   buildPublication,
   chunkByKey,
   computeReview,
+  computeReviewByAudience,
   derivePhase,
   describe as describeStats,
   distribution,
@@ -233,6 +234,94 @@ describe('publicação', () => {
     expect(build('comparative').overview!.projects).toEqual([])
     const shared = build('shared').overview!
     expect(shared.projects.map((p) => p.rank)).toEqual([2, 1])
+  })
+})
+
+// SEG-07: o recorte retido de um público não pode ser reconstruído subtraindo o outro recorte do
+// resultado principal.
+describe('recortes por público abaixo do mínimo', () => {
+  const evaluation = (id: string, audience: 'class' | 'public', score: number, strengths: string) => ({
+    id,
+    projectId: 'p1',
+    status: 'submitted' as const,
+    audience,
+    scores: Object.fromEntries(DEFAULT_CRITERIA.map((c) => [c.id, score])),
+    feedback: { strengths, improvements: '' },
+    criteriaVersion: 1,
+  })
+  const { all, audiences } = computeReviewByAudience({
+    criteria: DEFAULT_CRITERIA,
+    criteriaVersion: 1,
+    scale: 10,
+    requireAllEvaluations: true,
+    counters: { expected: 3, submitted: 3, waived: 0 },
+    projects: [{ id: 'p1', title: 'P1', teamName: 'E1', memberEmails: ['a@aluno.ifsc.edu.br'] }],
+    assignments: ['c1', 'c2', 'c3'].map((id) => ({ id, projectId: 'p1', status: 'pending' as const })),
+    evaluations: [
+      evaluation('c1', 'class', 7, 'turma um'),
+      evaluation('c2', 'class', 8, 'turma dois'),
+      evaluation('c3', 'class', 9, 'turma três'),
+      evaluation('pub__p1__x', 'public', 2, 'comentário do único voto de fora'),
+    ],
+  })
+  const publish = (visibility: 'private' | 'open') => buildPublication({
+    version: 1,
+    visibility,
+    showRanking: true,
+    minEvaluations: 3,
+    composition: DEFAULT_SETTINGS.academicComposition,
+    projects: all.projects,
+    classStatistics: all.classStatistics,
+    classCriterionAverages: all.classCriterionAverages,
+    audiences,
+    moderation: {},
+    staffGrades: {},
+  }, 'agora')
+
+  // O atacante subtrai os comentários divulgados do recorte da turma dos comentários do resultado principal.
+  const recovered = (entry: { strengths: string[]; byAudience?: Record<string, { strengths: string[]; withheld: boolean } | undefined> | null }) => {
+    const classSlice = entry.byAudience?.class
+    const fromSubtraction = classSlice && !classSlice.withheld ? entry.strengths.filter((text) => !classSlice.strengths.includes(text)) : []
+    return { fromSubtraction }
+  }
+
+  it('não revela o comentário do recorte retido no resultado do projeto', () => {
+    const [result] = publish('private').results
+    expect(result!.withheld).toBe(false)
+    expect(result!.byAudience!.public!.withheld).toBe(true)
+    expect(recovered(result!).fromSubtraction).toEqual([])
+    expect(result!.byAudience!.class!.distribution).toEqual([])
+  })
+
+  it('não revela o comentário do recorte retido no painel da turma', () => {
+    const [entry] = publish('open').board
+    expect(recovered(entry! as never).fromSubtraction).toEqual([])
+  })
+
+  it('mantém os recortes quando todos atingem o mínimo', () => {
+    const { all: full, audiences: split } = computeReviewByAudience({
+      criteria: DEFAULT_CRITERIA,
+      criteriaVersion: 1,
+      scale: 10,
+      requireAllEvaluations: true,
+      counters: { expected: 3, submitted: 3, waived: 0 },
+      projects: [{ id: 'p1', title: 'P1', teamName: 'E1', memberEmails: ['a@aluno.ifsc.edu.br'] }],
+      assignments: ['c1', 'c2', 'c3'].map((id) => ({ id, projectId: 'p1', status: 'pending' as const })),
+      evaluations: [
+        evaluation('c1', 'class', 7, 'turma um'),
+        evaluation('c2', 'class', 8, 'turma dois'),
+        evaluation('c3', 'class', 9, 'turma três'),
+        ...['x', 'y', 'z'].map((who) => evaluation(`pub__p1__${who}`, 'public', 5, `fora ${who}`)),
+      ],
+    })
+    const [result] = buildPublication({
+      version: 1, visibility: 'private', showRanking: true, minEvaluations: 3,
+      composition: DEFAULT_SETTINGS.academicComposition, projects: full.projects,
+      classStatistics: full.classStatistics, classCriterionAverages: full.classCriterionAverages,
+      audiences: split, moderation: {}, staffGrades: {},
+    }, 'agora').results
+    expect(result!.byAudience!.class!.strengths).toEqual(['turma dois', 'turma três', 'turma um'])
+    expect(result!.byAudience!.public!.strengths).toEqual(['fora x', 'fora y', 'fora z'])
   })
 })
 
