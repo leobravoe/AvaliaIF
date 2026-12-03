@@ -235,6 +235,8 @@ Próxima pendência: homologar o ciclo completo com contas reais.
 | `scripts/seguranca/tls-pq.mjs`: confere, só com handshakes, troca de chaves `X25519MLKEM768`, versões de TLS e chave do certificado dos hosts do app | Rodado em 03/12/2026: os oito hosts negociam `X25519MLKEM768`; `github.com`, de controle, falha como esperado |
 | Workflows: `pages: write` e `id-token: write` saem do job `build` (que roda `npm ci`) e ficam só no `deploy`; contexto do GitHub passado por `env:` em vez de interpolado em `run:` | `zizmor` 1.33.1: 5 achados altos antes, nenhum depois. CI do PR; o deploy se confirma no primeiro push na `main` |
 
+| Actions dos workflows atualizadas para as versões que rodam em Node 24, ainda fixadas por SHA com a versão em comentário: `setup-node` v7.2.0, `setup-java` v6.3.0, `configure-pages` v6.0.0, `upload-pages-artifact` v5.0.0 (que usa `upload-artifact` v7) e `deploy-pages` v5.0.1. O GitHub avisava que as anteriores visavam o Node 20, em descontinuação | Notas de versão conferidas: o cache automático do `setup-node` v5+ não muda nada aqui, que já usa `cache: npm`; o `upload-pages-artifact` v4+ ignora arquivos ocultos, e `frontend/dist` não tem nenhum. `zizmor` sem achados; CI do PR e deploy do Pages na `main` sem o aviso de Node 20 |
+
 Próxima pendência: homologar o ciclo completo com contas reais; na próxima rodada de pentest, executar as frentes novas do prompt.
 
 ## Etapa 11 — implantação
