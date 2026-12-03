@@ -18,11 +18,42 @@ const spaFallback = (): Plugin => ({
   },
 })
 
+/**
+ * Política de segurança de conteúdo. O GitHub Pages não envia cabeçalhos, então ela vai numa
+ * `<meta http-equiv>`, só no build (o servidor de desenvolvimento usa scripts inline do Vite).
+ * A meta não aceita `frame-ancestors`, `report-uri` nem modo report-only. O login usa
+ * `signInWithPopup`, que carrega `apis.google.com` e o iframe do `authDomain`.
+ */
+const contentSecurityPolicy = (): Plugin => ({
+  name: 'avaliaif-csp',
+  apply: 'build',
+  transformIndexHtml() {
+    const emulators = process.env.VITE_USE_EMULATORS === 'true' ? ['http://127.0.0.1:8080', 'http://127.0.0.1:9099'] : []
+    const authDomain = process.env.VITE_FIREBASE_AUTH_DOMAIN ?? 'avaliaif-516321.firebaseapp.com'
+    const policy = [
+      "default-src 'self'",
+      "script-src 'self' https://apis.google.com",
+      ['connect-src', "'self'", 'https://firestore.googleapis.com', 'https://identitytoolkit.googleapis.com',
+        'https://securetoken.googleapis.com', 'https://www.googleapis.com', 'https://apis.google.com', ...emulators].join(' '),
+      ['frame-src', "'self'", `https://${authDomain}`, 'https://accounts.google.com', ...emulators].join(' '),
+      "img-src 'self' data: blob: https:",
+      "media-src 'self'",
+      "style-src 'self' 'unsafe-inline'",
+      "font-src 'self' data:",
+      "worker-src 'self' blob:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
+    ].join('; ')
+    return [{ tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: policy }, injectTo: 'head-prepend' }]
+  },
+})
+
 // GitHub Pages publica o site em https://<usuário>.github.io/avaliaif/.
 // VITE_BASE permite outro caminho (ex.: "/" num domínio próprio).
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? (process.env.VITE_BASE ?? '/avaliaif/') : '/',
-  plugins: [react(), tailwindcss(), spaFallback()],
+  plugins: [react(), tailwindcss(), contentSecurityPolicy(), spaFallback()],
   build: {
     outDir: 'dist',
     sourcemap: false,
