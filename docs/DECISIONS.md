@@ -204,6 +204,14 @@ A nota do servidor (`staffGrades`) só é gravada com o ciclo aberto, em ediçã
 - **Ciclo arquivado:** a nota não muda mais.
 - **Nova informação que componha a nota:** deve seguir a mesma regra, fixa a partir da publicação.
 
+## 03/12/2026 — Recortes por público retidos juntos
+
+Complementa "Votação do público geral" (01/12/2026), que aplicava o mínimo de divulgação a cada recorte separadamente. Quando um recorte de um projeto (turma ou público geral) tem avaliações abaixo do mínimo, todos os recortes desse projeto retêm a distribuição e os comentários. O resultado principal mantém o próprio mínimo. Motivo: [SEG-07](SEGURANCA.md#seg-07), a subtração do recorte maior do resultado principal revelava o retido. Consequências:
+
+- **Equipe com poucos votos de fora:** vê os comentários no filtro "Todos", mas não no filtro "Turma" nem no "Público geral".
+- **Médias:** continuam publicadas em todos os recortes, como no resultado principal.
+- **Publicações antigas:** só mudam ao republicar.
+
 ## 03/12/2026 — O pentest confere os consoles pelo Chrome
 
 A cada rodada, o agente confere as configurações do Firebase, do Google Cloud e do GitHub no Chrome do responsável (Claude in Chrome), onde ele já está conectado. Ler é livre. Ajustes que endurecem e podem ser desfeitos vão numa lista única, aprovada pelo responsável no chat antes de aplicar. Faturamento, credenciais novas, exclusões, mudança de dono ou de papéis, desligar proteções e dados de produção ficam de fora. Motivo: a auditoria de 03/12/2026 mostrou que parte da segurança (domínios do login, chave de API, ruleset, actions permitidas, alertas) só existe nos consoles. Consequências:

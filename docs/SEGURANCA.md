@@ -554,6 +554,70 @@ npm run test:rules
 
 O bloco "nota do servidor depois da publicação" de `tests/security/rules.test.ts` cobre o SEG-06.
 
+## Rodada de 03/12/2026 (quarta)
+
+**Escopo:** sem foco definido. O código das regras não mudou desde a rodada anterior. A rodada foi às superfícies que nenhuma rodada tinha coberto: os recortes por público da publicação (turma e público geral) frente ao mínimo de divulgação, os modelos de avaliação (`evaluationTemplates`) e os perfis (`users`). Feita nos emuladores (`demo-avaliaif`) e em testes de unidade, com dados fictícios.
+
+**Papéis:** dois servidores, aluno, conta externa, conta com e-mail em maiúsculas no token e, na publicação, uma equipe que recebe três avaliações da turma e um único voto do público geral.
+
+**Bateria base antes da rodada:** typecheck e build verdes, `test:unit` (55), `test:rules` (62) e `npm audit --omit=dev` sem vulnerabilidades. Depois da rodada: `test:unit` (58) e `test:rules` (62).
+
+### Mapa de ataque
+
+| Classe (OWASP API 2023 / Top 10 2025) | Onde no AvaliaIF | Resultado |
+| --- | --- | --- |
+| API3 / A01: inferência por diferença | `buildPublication` em `shared/src/publication.ts`: resultado principal e recortes `byAudience` em `results` e `board` | **SEG-07, corrigido** |
+| API1 BOLA / modelos | servidor lendo, listando, alterando, regravando com o próprio `ownerUid` e excluindo o modelo de outro; aluno criando modelo; modelo criado em nome de outro; dono transferindo o modelo | Negado em todos os casos |
+| API1 / API3 perfis | aluno lendo o perfil do servidor; servidor listando `users`; conta externa criando perfil; perfil em uid alheio; e-mail do perfil em maiúsculas; aluno com `role: staff` | Negado em todos os casos |
+| A03:2025, A08, agentes | `npm audit signatures` (849 assinaturas e 140 atestações), scripts de instalação (`@firebase/util`, `core-js`, `protobufjs`), pacotes RSC ausentes, Vite 8.4.0, `zizmor` sem achados, nenhum caractere invisível novo, arquivos de agentes sem mudança fora dos PRs revisados, `frontend/dist` sem sourcemaps nem token de depuração | Sem mudança desde a rodada anterior |
+| Transporte | `tls-pq.mjs`, `curl -I` do site | Sem mudança: X25519MLKEM768 nos oito hosts; `github.io` só TLS 1.2 e 1.3; serviços do Google ainda aceitam 1.0 e 1.1; `http://` redireciona com 301; sem HSTS |
+| Consoles | Firebase, Google Cloud e GitHub, pelo Chrome e por `gh api` | Sem mudança na configuração; recomendações sobre a conta do GitHub (ver "Acompanhamento das lacunas") |
+
+### SEG-07
+
+**Recorte retido reconstruído por diferença entre o resultado principal e o outro recorte**
+
+| | |
+| --- | --- |
+| Severidade | Média (anula o mínimo de divulgação, que protege o anonimato, para quem já lê o resultado: a equipe e, no modo aberto, a turma) |
+| CWE / OWASP | CWE-202 (exposição de dados sensíveis por consultas de dados) e CWE-359 (exposição de informação privada); API3:2023, A01:2025 |
+| Afetados | `shared/src/publication.ts` (`buildPublication`), `frontend/src/utils/projectReport.ts` (texto) |
+| Teste | `tests/unit/shared.test.ts`, bloco "recortes por público abaixo do mínimo" |
+
+**Causa raiz.** Com votos do público geral, a publicação guarda o resultado principal (todas as avaliações) e os recortes "turma" e "público geral". Cada um aplicava o mínimo de divulgação sozinho. Se um recorte ficava abaixo do mínimo e o outro não, o principal e o recorte maior mostravam os comentários e a distribuição, e a diferença entre os dois era exatamente o recorte retido.
+
+**Exploração.** Com mínimo 3, a equipe recebe três avaliações da turma e um voto do público geral. O resultado principal (4 avaliações) mostra quatro comentários; o recorte da turma (3) mostra três; o recorte do público geral aparece retido. A equipe subtrai as listas e lê o comentário do único voto de fora, sabendo que veio de uma única pessoa. No modo aberto, o painel (`board`) repete os recortes e a turma inteira faz a mesma conta para todos os projetos. O mesmo vale para a distribuição das notas e para o caso inverso (poucos votos da turma e muitos de fora).
+
+**Evidência (antes).** O teste novo falhou no código anterior, no resultado do projeto e no painel, com o comentário do voto de fora recuperado pela subtração: "Expected [] / Received ['comentário do único voto de fora']".
+
+**Correção.** Quando algum recorte de um projeto tem avaliações abaixo do mínimo, todos os recortes desse projeto retêm a distribuição e os comentários. O resultado principal continua com o próprio mínimo. Com todos os recortes acima do mínimo, nada muda. O texto do relatório por projeto passou a dizer que a retenção pode vir de outro recorte.
+
+**Evidência (depois).** O teste passa: o resultado e o painel não permitem recuperar o comentário por diferença, a distribuição do recorte da turma fica vazia, e com três votos de cada público os dois recortes continuam divulgados.
+
+**Resíduo aceito.**
+
+- **Médias por recorte:** as estatísticas e as médias por critério continuam publicadas mesmo abaixo do mínimo, como no resultado principal (decisão anterior). Com um único voto de fora, a média do recorte é a nota dessa pessoa.
+- **Publicações já gravadas:** os documentos publicados são imutáveis. Uma publicação feita antes da correção, com votos do público geral, continua com os recortes antigos até ser republicada.
+- **Tela:** a mudança não foi conferida no navegador, porque o `seed` não tem votos do público geral. A tela usa o mesmo indicador `withheld`, já exibido para grupos pequenos.
+
+### Pistas descartadas
+
+- **"Visão do aluno" guardando o e-mail do aluno:** fica no `sessionStorage` do navegador do próprio servidor, por aba, e some ao fechá-la.
+- **Conteúdo livre em `publicProjects` e nos modelos:** só o servidor grava (nomes, descrições, critérios), dentro do modelo de confiança; o documento tem o limite de 1 MiB do Firestore.
+- **E-mail com caracteres Unicode que viram ASCII com `lower()`:** as contas institucionais são geridas pelo IFSC, e o e-mail do perfil e da matrícula precisa casar com a expressão `[a-z0-9._%+-]`.
+
+### Lacunas residuais
+
+- **Escopo do app Render na conta do GitHub:** a página de configuração pede confirmação de identidade ("sudo mode"); não foi conferido a que repositórios ele tem acesso.
+
+### Como reproduzir
+
+```powershell
+npm run test:unit
+```
+
+O bloco "recortes por público abaixo do mínimo" de `tests/unit/shared.test.ts` cobre o SEG-07.
+
 ## Acompanhamento das lacunas
 
 Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualize a linha e registre no ROADMAP.
@@ -561,14 +625,14 @@ Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualiz
 | Lacuna | Situação |
 | --- | --- |
 | `@grpc/grpc-js` vulnerável dentro de `@firebase/firestore` | Fechada em 01/12/2026: `overrides` do npm força a 1.14.7. `npm audit --omit=dev` sem vulnerabilidades. Retire o override quando o `firebase` passar a exigir uma versão corrigida |
-| Dependências de desenvolvimento (`firebase-tools`) | Parcial: `npm audit fix` sem `--force` aplicado. Restam `@opentelemetry/core`, `glob`, `minimatch`, `tar` e `uuid`, cuja correção exige trocar a versão do `firebase-tools`; não chegam ao site, que é estático |
+| Dependências de desenvolvimento (`firebase-tools`) | Parcial: `npm audit fix` sem `--force` aplicado. Restam `@opentelemetry/core`, `glob`, `minimatch`, `tar` e `uuid`, cuja correção exige trocar a versão do `firebase-tools`; não chegam ao site, que é estático. Em 03/12/2026, o Dependabot abriu 19 alertas, todos de desenvolvimento e transitivos: 16 de `tar` (corrigido na 8.0.0), 2 de `minimatch` e 1 de `uuid` |
 | Actions fixadas por tag | Fechada em 01/12/2026: `setup-node`, `setup-java`, `configure-pages`, `upload-pages-artifact` e `deploy-pages` fixadas por SHA da mesma versão maior, com a tag em comentário. Em 03/12/2026, atualizadas para as versões que rodam em Node 24 (`setup-node` v7.2.0, `setup-java` v6.3.0, `configure-pages` v6.0.0, `upload-pages-artifact` v5.0.0, `deploy-pages` v5.0.1), ainda por SHA. Quem atualiza: o responsável, conferindo as notas de versão |
 | Moderação sem histórico | Fechada em 01/12/2026: cada moderação grava `evaluation.moderate` na auditoria, na mesma escrita, e `moderation/{evalId}.auditId` aponta para o registro; as regras exigem o vínculo nos dois sentidos. O histórico da aba Publicação mostra o que ficou oculto e o motivo |
 | CSP | Aberta: depende de validar o login real do Google na homologação |
 | Limite de requisições | Aceita: o plano Spark não tem servidor para aplicá-lo |
 | Domínio do Google Workspace (`hd`) | Aceita: o token do Firebase não traz o claim; o e-mail verificado exige acesso à caixa institucional |
-| Console do Firebase e do Google Cloud | Conferida em 02/12/2026 e de novo em 03/12/2026. Provedores: só Google. Ações do usuário: proteção contra enumeração de e-mails ligada; inscrição e exclusão ligadas (o login Google cria a conta no primeiro acesso). Domínios autorizados: `avaliaif-516321.firebaseapp.com`, `leobravoe.github.io` e `avaliaif-516321.web.app` (padrão, o console não permite remover; sem Hosting, nada é servido nele). `localhost` removido em 03/12/2026: o desenvolvimento usa os emuladores, e a chave já recusava chamadas de `localhost`. API key "Browser key": restrita aos referenciadores `https://leobravoe.github.io/*` e `https://avaliaif-516321.firebaseapp.com/*` e às APIs Identity Toolkit, Token Service e Cloud Firestore. Cliente OAuth: origens e redirecionamento padrão do Firebase. Conta de serviço `firebase-adminsdk` sem chaves; IAM só com o responsável e essa conta. App Check: adiado para depois da homologação; se adotado, reincluir a Firebase App Check API na chave |
-| Configurações do GitHub | Conferidas e ajustadas em 03/12/2026. Pages: origem GitHub Actions, "Enforce HTTPS" obrigatório no domínio padrão, sem domínio próprio. Ambiente `github-pages`: só a `main` publica. Actions: `GITHUB_TOKEN` só leitura por padrão, Actions sem permissão de aprovar PR, sem segredos nem deploy keys. Ajustado: só actions do GitHub (`actions/*`) e com SHA completo obrigatório; aprovação para todo colaborador externo em PR de fork; ruleset "Proteção da main" (sem exclusão nem force push, PR obrigatório sem aprovação mínima, checks `testes` e `validar` verdes, sem lista de exceção); grafo de dependências, alertas do Dependabot, secret scanning com push protection e reporte privado de vulnerabilidades ligados. Conta com passkey e app autenticador. App instalado: ChatGPT Codex Connector, mantido por decisão do responsável |
+| Console do Firebase e do Google Cloud | Conferida em 02/12/2026 e de novo em 03/12/2026. Provedores: só Google. Ações do usuário: proteção contra enumeração de e-mails ligada; inscrição e exclusão ligadas (o login Google cria a conta no primeiro acesso). Domínios autorizados: `avaliaif-516321.firebaseapp.com`, `leobravoe.github.io` e `avaliaif-516321.web.app` (padrão, o console não permite remover; sem Hosting, nada é servido nele). `localhost` removido em 03/12/2026: o desenvolvimento usa os emuladores, e a chave já recusava chamadas de `localhost`. API key "Browser key": restrita aos referenciadores `https://leobravoe.github.io/*` e `https://avaliaif-516321.firebaseapp.com/*` e às APIs Identity Toolkit, Token Service e Cloud Firestore. Cliente OAuth: origens e redirecionamento padrão do Firebase. Conta de serviço `firebase-adminsdk` sem chaves; IAM só com o responsável e essa conta. App Check: adiado para depois da homologação; se adotado, reincluir a Firebase App Check API na chave. Conferida de novo pelo Chrome na quarta rodada de 03/12/2026, sem mudança |
+| Configurações do GitHub | Conferidas e ajustadas em 03/12/2026. Pages: origem GitHub Actions, "Enforce HTTPS" obrigatório no domínio padrão, sem domínio próprio. Ambiente `github-pages`: só a `main` publica. Actions: `GITHUB_TOKEN` só leitura por padrão, Actions sem permissão de aprovar PR, sem segredos nem deploy keys. Ajustado: só actions do GitHub (`actions/*`) e com SHA completo obrigatório; aprovação para todo colaborador externo em PR de fork; ruleset "Proteção da main" (sem exclusão nem force push, PR obrigatório sem aprovação mínima, checks `testes` e `validar` verdes, sem lista de exceção); grafo de dependências, alertas do Dependabot, secret scanning com push protection e reporte privado de vulnerabilidades ligados. Conta com passkey e app autenticador. App instalado: ChatGPT Codex Connector, mantido por decisão do responsável. Na quarta rodada de 03/12/2026, a configuração do repositório estava igual. Na conta: uma chave SSH ("SSH laptop", leitura e escrita), nenhum token clássico, um token granular já expirado, os apps instalados ChatGPT Codex Connector e Render, e seis apps OAuth autorizados, dos quais ChatGPT Verification e Cursor nunca usados e JetBrains e Visual Studio Code sem uso há dois anos. Recomendação ao responsável: revogar os apps OAuth e o token que não usa e conferir os repositórios a que o Render tem acesso (a página pede "sudo mode") |
 | Regras em produção | Aberta: `npx firebase deploy --only firestore` pelo responsável. Com o SEG-03, depois de publicar, abrir a página de cada ciclo já aberto como servidor para criar as cópias dos projetos |
 | Criptografia pós-quântica no transporte | Do provedor. Em 03/12/2026, troca de chaves X25519MLKEM768 em todos os hosts do app; certificados e tokens ainda clássicos. Repetir `tls-pq.mjs` a cada rodada |
 | HSTS e cabeçalhos no GitHub Pages | Aceita: o Pages não permite cabeçalhos; HTTPS por redirecionamento 301 e "Enforce HTTPS" |

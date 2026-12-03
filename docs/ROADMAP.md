@@ -287,6 +287,14 @@ Próxima pendência: homologar o ciclo completo com contas reais.
 
 Próxima pendência: homologar o ciclo completo com contas reais.
 
+## Oitava rodada de pentest (03/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| [SEG-07](SEGURANCA.md#seg-07): com votos do público geral, um recorte abaixo do mínimo de divulgação era reconstruído subtraindo o outro recorte do resultado principal. Agora todos os recortes do projeto ficam retidos juntos. Sondas negadas em modelos de avaliação e perfis; consoles conferidos pelo Chrome, sem mudança na configuração | Teste novo falhou antes da correção e passa depois; `test:unit` 58, `test:rules` 62, typecheck e build verdes |
+
+Próxima pendência: homologar o ciclo completo com contas reais.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

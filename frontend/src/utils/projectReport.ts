@@ -26,7 +26,7 @@ const projectReportSections = <T>(
     sections.push({ title: 'Nota acadêmica', paragraphs: [`Nota final: ${formatScore(result.academic.finalScore)} (pares ${Math.round(result.academic.peerWeight * 100)}%, servidor ${Math.round((1 - result.academic.peerWeight) * 100)}%)`] })
   }
   if (result.withheld) {
-    sections.push({ title: 'Distribuição e comentários', paragraphs: ['Não divulgados: o número de avaliações é menor que o mínimo que protege o anonimato.'] })
+    sections.push({ title: 'Distribuição e comentários', paragraphs: ['Não divulgados: poucas avaliações, neste recorte ou em outro do mesmo projeto, poderiam identificar quem avaliou.'] })
   } else {
     sections.push({ title: 'Distribuição das notas', table: { headers: ['Faixa', 'Avaliações'], rows: result.distribution.map((bucket) => [`${formatScore(bucket.min, 1)} a ${formatScore(bucket.max, 1)}`, bucket.count]) } })
     sections.push({ title: 'Pontos positivos', list: result.strengths.length ? result.strengths : ['—'] })
