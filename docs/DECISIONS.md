@@ -203,3 +203,11 @@ A nota do servidor (`staffGrades`) só é gravada com o ciclo aberto, em ediçã
 - **Correção depois da publicação:** os alunos deixam de ver os resultados entre a revogação e a nova publicação.
 - **Ciclo arquivado:** a nota não muda mais.
 - **Nova informação que componha a nota:** deve seguir a mesma regra, fixa a partir da publicação.
+
+## 03/12/2026 — O pentest confere os consoles pelo Chrome
+
+A cada rodada, o agente confere as configurações do Firebase, do Google Cloud e do GitHub no Chrome do responsável (Claude in Chrome), onde ele já está conectado. Ler é livre. Ajustes que endurecem e podem ser desfeitos vão numa lista única, aprovada pelo responsável no chat antes de aplicar. Faturamento, credenciais novas, exclusões, mudança de dono ou de papéis, desligar proteções e dados de produção ficam de fora. Motivo: a auditoria de 03/12/2026 mostrou que parte da segurança (domínios do login, chave de API, ruleset, actions permitidas, alertas) só existe nos consoles. Consequências:
+
+- **Extensão desconectada:** os itens ficam como não conferidos no relatório, sem trocar de navegador.
+- **Confirmação de identidade:** passkey, códigos e "sudo mode" ficam com o responsável.
+- **Configuração esperada:** um item fora dela é achado, com `SEG-NN`.

@@ -279,6 +279,14 @@ Regras publicadas antes do merge.
 
 Próxima pendência: homologar o ciclo completo com contas reais.
 
+## Pentest confere os consoles pelo Chrome (03/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| O [prompt de pentest](prompts/PENTEST.md) ganhou o passo 6, "Confira os consoles pelo Chrome". Ele lista o que conferir no Firebase, no Google Cloud e no GitHub, o que pode mudar com o "sim" do responsável e o que nunca muda. A conferência pelo navegador entra como exceção à regra "Só emuladores", sem abrir dados de produção. O comando `/pentest` passa a ir do passo 0 ao 8 | Revisão do texto contra a auditoria dos consoles feita no mesmo dia |
+
+Próxima pendência: homologar o ciclo completo com contas reais.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
