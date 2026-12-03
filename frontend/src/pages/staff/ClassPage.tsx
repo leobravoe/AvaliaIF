@@ -157,7 +157,19 @@ const MembersTab = ({ classId }: { classId: string }) => {
               </Alert>
             )}
             <div className="mt-3 max-h-64 overflow-auto">
-              <table className="w-full text-left text-sm">
+              {/* No celular, nome e e-mail empilhados: a tabela espremia os nomes. */}
+              <ul className="divide-y divide-slate-100 text-sm sm:hidden">
+                {preview.entries.map((entry) => {
+                  const status = classify(entry)
+                  return (
+                    <li key={entry.email} className="flex items-start justify-between gap-2 py-1.5">
+                      <span className="min-w-0"><span className="block font-medium">{entry.name || '—'}</span><span className="block break-all text-xs text-slate-600">{entry.email}</span></span>
+                      <Badge tone={status.tone}>{status.label}</Badge>
+                    </li>
+                  )
+                })}
+              </ul>
+              <table className="hidden w-full text-left text-sm sm:table">
                 <thead><tr className="text-slate-600"><th className="py-1">E-mail</th><th>Nome</th><th>Situação</th></tr></thead>
                 <tbody>
                   {preview.entries.map((entry) => {
