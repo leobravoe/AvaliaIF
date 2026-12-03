@@ -1,0 +1,77 @@
+{
+  "descricao": "Parte do SIGAA do vídeo sigaa-participantes. Imagens em dados-locais/videos/sigaa-participantes/externo/, capturadas no Chrome em 1920 px de largura com scripts/videos/externo/borrar-sigaa.js aplicado. Posições (to) em pixels da imagem.",
+  "cenas": [
+    {
+      "imagem": "01-portal.png",
+      "passo": "1",
+      "legenda": "No portal do docente do SIGAA, abra a turma em Minhas turmas no semestre.",
+      "nota": "Dados pessoais borrados",
+      "acoes": [
+        { "kind": "jump", "to": [760, 470] },
+        { "kind": "hold", "seconds": 1.2 },
+        { "kind": "move", "to": [395, 620], "seconds": 1.2 },
+        { "kind": "click", "seconds": 0.5 },
+        { "kind": "hold", "seconds": 0.3 }
+      ]
+    },
+    {
+      "imagem": "02-turma.png",
+      "passo": "2",
+      "legenda": "No Menu Turma Virtual, clique em Participantes.",
+      "nota": "Dados pessoais borrados",
+      "acoes": [
+        { "kind": "hold", "seconds": 0.8 },
+        { "kind": "move", "to": [91, 395], "seconds": 1.1 },
+        { "kind": "click", "seconds": 0.5 },
+        { "kind": "hold", "seconds": 0.3 }
+      ]
+    },
+    {
+      "imagem": "03-participantes.png",
+      "passo": "3",
+      "legenda": "Clique antes do título Professores e segure o botão do mouse.",
+      "nota": "Nomes dos alunos borrados",
+      "acoes": [
+        { "kind": "hold", "seconds": 0.8 },
+        { "kind": "move", "to": [346, 137], "seconds": 1.2 },
+        { "kind": "hold", "seconds": 0.3 },
+        { "kind": "press" },
+        { "kind": "hold", "seconds": 0.5 }
+      ]
+    },
+    {
+      "imagem": "04-selecao-inicio.png",
+      "passo": "4",
+      "legenda": "Arraste até o último aluno, selecionando professores e alunos.",
+      "nota": "Nomes dos alunos borrados",
+      "acoes": [
+        { "kind": "move", "to": [1315, 713], "seconds": 1.1 },
+        { "kind": "hold", "seconds": 0.3 }
+      ]
+    },
+    {
+      "imagem": "05-selecao-meio.png",
+      "passo": "4",
+      "legenda": "Arraste até o último aluno, selecionando professores e alunos.",
+      "nota": "Nomes dos alunos borrados",
+      "acoes": [
+        { "kind": "move", "to": [1285, 760], "seconds": 0.8 },
+        { "kind": "hold", "seconds": 0.3 }
+      ]
+    },
+    {
+      "imagem": "06-selecao-fim.png",
+      "passo": "5",
+      "legenda": "Solte o botão e copie a seleção com Ctrl + C.",
+      "nota": "Nomes dos alunos borrados",
+      "acoes": [
+        { "kind": "move", "to": [759, 624], "seconds": 1.0 },
+        { "kind": "hold", "seconds": 0.3 },
+        { "kind": "release" },
+        { "kind": "hold", "seconds": 0.5 },
+        { "kind": "keys", "keys": ["Ctrl", "C"], "label": "copiar", "seconds": 1.8 },
+        { "kind": "hold", "seconds": 0.4 }
+      ]
+    }
+  ]
+}

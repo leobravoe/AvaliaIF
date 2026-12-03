@@ -21,10 +21,13 @@
     "ensaio:simulado": "npm run ensaio:simulado --workspace tests",
     "test": "npm run test:unit && npm run test:rules",
     "test:unit": "npm run unit --workspace tests",
-    "test:rules": "firebase emulators:exec --project demo-avaliaif --only firestore,auth \"npm run security --workspace tests\""
+    "test:rules": "firebase emulators:exec --project demo-avaliaif --only firestore,auth \"npm run security --workspace tests\"",
+    "videos:capturar": "node scripts/videos/capturar.mjs",
+    "videos:montar": "python scripts/videos/montar.py"
   },
   "devDependencies": {
-    "firebase-tools": "15.37.0"
+    "firebase-tools": "15.37.0",
+    "playwright-core": "1.65.2"
   },
   "overrides": {
     "@grpc/grpc-js": "1.14.7"

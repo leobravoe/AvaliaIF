@@ -3,8 +3,7 @@ import { PlayCircle } from 'lucide-react'
 import type { CycleDoc } from '@avaliaif/shared'
 import type { Timestamp } from 'firebase/firestore'
 import { formatDateTime } from '../../utils/format.ts'
-import evaluateVideo from '../../assets/aluno-avaliar.mp4'
-import resultsVideo from '../../assets/aluno-resultados.mp4'
+import { HelpVideo, type HelpVideoId } from '../ui/HelpVideo.tsx'
 
 type Cycle = CycleDoc<Timestamp>
 
@@ -21,11 +20,11 @@ const Steps = ({ items }: { items: ReactNode[] }) => (
 )
 
 /** Vídeo recolhido; só os metadados (e o primeiro quadro) são baixados antes do play. */
-const VideoDetails = ({ summary, src, label, note }: { summary: string; src: string; label: string; note?: string }) => (
+const VideoDetails = ({ summary, video, label, note }: { summary: string; video: HelpVideoId; label: string; note?: string }) => (
   <details className="mt-4 rounded-lg border border-slate-200 bg-slate-50 text-sm">
     <summary className="flex cursor-pointer items-center gap-2 px-3 py-2 font-semibold text-brand-700"><PlayCircle className="size-4" aria-hidden />{summary}</summary>
     {note && <p className="px-3 pb-2 text-xs text-slate-600">{note}</p>}
-    <video className="w-full rounded-b-lg" src={src} controls muted playsInline preload="metadata" aria-label={label} />
+    <HelpVideo id={video} className="rounded-b-lg" label={label} />
   </details>
 )
 
@@ -54,8 +53,8 @@ const EvaluationGuide = ({ cycle }: { cycle: Cycle }) => {
     <>
       <Steps items={steps} />
       <VideoDetails
-        summary="Ver em vídeo como avaliar (35 s)"
-        src={evaluateVideo}
+        summary="Ver em vídeo como avaliar"
+        video="aluno-avaliar"
         label="Vídeo: o aluno abre o ciclo, clica em Avaliar, dá a nota de cada critério, escreve o feedback e envia. Ambiente de teste com dados fictícios."
       />
     </>
@@ -81,8 +80,8 @@ const ResultsGuide = ({ cycle, published }: { cycle: Cycle; published: boolean }
     <>
       <Steps items={steps} />
       <VideoDetails
-        summary="Ver em vídeo como conferir os resultados (36 s)"
-        src={resultsVideo}
+        summary="Ver em vídeo como conferir os resultados"
+        video="aluno-resultados"
         note={visibility === 'open' ? undefined : 'O vídeo também mostra a aba "Todos os projetos", que só aparece quando o servidor abre os resultados à turma.'}
         label="Vídeo: o aluno abre os resultados publicados, confere a nota, os gráficos e os comentários do seu projeto e compara com os outros projetos da categoria. Ambiente de teste com dados fictícios."
       />

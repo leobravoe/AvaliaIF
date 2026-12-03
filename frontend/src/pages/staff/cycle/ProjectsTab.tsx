@@ -6,7 +6,7 @@ import { useAction } from '../../../hooks/useAsync.ts'
 import { type ProjectInput, deleteProject, importProjects, saveProject } from '../../../services/operations.ts'
 import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Textarea, cx } from '../../../components/ui/index.tsx'
 import type { CycleContext } from './types.ts'
-import projectsVideo from '../../../assets/projetos-planilha.mp4'
+import { HelpVideo } from '../../../components/ui/HelpVideo.tsx'
 
 const emptyProject = (order: number): ProjectInput => ({
   title: '',
@@ -168,7 +168,7 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
           <p className="mt-1 text-xs text-slate-600">Os nomes podem estar numa só célula (um por linha), em células lado a lado ou em linhas abaixo do grupo, quando a célula do grupo é mesclada.</p>
           <details className="mt-2">
             <summary className="cursor-pointer font-semibold text-brand-700">Ver o passo a passo em vídeo</summary>
-            <video className="mt-2 w-full rounded-lg" src={projectsVideo} controls muted playsInline preload="metadata" aria-label="Vídeo: como copiar os grupos de uma planilha e colar no AvaliaIF. Os nomes dos alunos aparecem borrados." />
+            <HelpVideo id="projetos-planilha" className="mt-2 rounded-lg" label="Vídeo: como copiar os grupos de uma planilha e colar no AvaliaIF. Os nomes dos alunos aparecem borrados." />
           </details>
         </div>
         <p className="text-slate-600">

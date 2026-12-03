@@ -44,7 +44,7 @@ import { Alert, Badge, Button, Card, Checkbox, ColorDot, Empty, Field, Input, Mo
 import { ClassForm } from './ClassForm.tsx'
 import { phaseTone, toLocalInput, fromLocalInput, formatDateTime } from '../../utils/format.ts'
 import { CLASS_TABS, classPath, useRouteTab } from '../../utils/routes.ts'
-import sigaaVideo from '../../assets/sigaa-participantes.mp4'
+import { HelpVideo } from '../../components/ui/HelpVideo.tsx'
 
 const inDays = (days: number) => new Date(Date.now() + days * 86_400_000)
 
@@ -107,7 +107,7 @@ const MembersTab = ({ classId }: { classId: string }) => {
           </ol>
           <details className="mb-3 rounded-lg border border-slate-200 bg-slate-50 text-sm">
             <summary className="cursor-pointer px-3 py-2 font-semibold text-brand-700">Ver o passo a passo em vídeo</summary>
-            <video className="w-full rounded-b-lg" src={sigaaVideo} controls muted playsInline preload="metadata" aria-label="Vídeo: como copiar a lista de participantes do SIGAA e colar no AvaliaIF. Os dados pessoais aparecem borrados." />
+            <HelpVideo id="sigaa-participantes" className="rounded-b-lg" label="Vídeo: como copiar a lista de participantes do SIGAA e colar no AvaliaIF. Os dados pessoais aparecem borrados." />
           </details>
           <Field label="Cole aqui a lista do SIGAA" error={sigaaText.trim() && !sigaa ? 'Nenhum aluno encontrado. Copie a parte do meio da página Participantes, de "Professores" até o último aluno.' : undefined}>
             {(id, d) => <Textarea id={id} aria-describedby={d} rows={5} value={sigaaText} onChange={(e) => pasteSigaa(e.target.value)} placeholder={'Clique aqui e cole (Ctrl + V) a lista copiada da página Participantes do SIGAA. Ela começa assim:\n\nProfessores (1)\nFULANA DE TAL\nDepartamento: …\n\nAlunos (31)\nANA PAULA SOUZA\nCurso: TÉCNICO EM INFORMÁTICA\nMatrícula: …\nUsuário: …'} />}
