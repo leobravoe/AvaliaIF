@@ -261,6 +261,14 @@ Regras publicadas antes do merge.
 
 Próxima pendência: homologar o ciclo completo com contas reais.
 
+## Consoles conferidos e GitHub endurecido (03/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Conferência dos itens que só o console mostra, registrada em [SEGURANCA](SEGURANCA.md#acompanhamento-das-lacunas). Firebase e Google Cloud já estavam restritos; `localhost` saiu dos domínios autorizados. No GitHub: só actions `actions/*` fixadas por SHA, aprovação de todo colaborador externo em fork, ruleset da `main` com PR e checks obrigatórios, Dependabot, secret scanning com push protection e reporte privado ligados | Leitura das telas no navegador; configurações do GitHub relidas pela API (`actions/permissions`, `selected-actions`, `fork-pr-contributor-approval`, `rulesets`, `security_and_analysis`). Este PR foi o primeiro a passar pelo ruleset |
+
+Próxima pendência: homologar o ciclo completo com contas reais.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
