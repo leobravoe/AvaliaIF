@@ -346,12 +346,14 @@ interface PublishedBoardEntry<T = TimestampLike> extends AudienceResult {
   createdAt: T
 }
 
-/** Cópia pública do projeto para o público geral, sem e-mails dos integrantes. */
+/** Cópia pública do projeto para o público geral: nomes dos integrantes, sem e-mails. */
 interface PublicProjectDoc<T = TimestampLike> {
   title: string
   description: string
   teamName: string
   category?: string
+  /** Ausente nas cópias gravadas antes de 02/12/2026; volta a ser gravada na reabertura. */
+  memberNames?: string[]
   imageUrl: string
   repositoryUrl: string
   applicationUrl: string

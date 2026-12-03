@@ -44,6 +44,8 @@ interface ProjectInfo {
   title: string
   teamName: string
   category?: string
+  /** Nomes dos integrantes; cópias públicas antigas podem não ter. */
+  memberNames?: string[]
   description: string
   imageUrl: string
   repositoryUrl: string
@@ -171,13 +173,19 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
   }, submit ? 'Avaliação enviada.' : 'Rascunho salvo no servidor. Ele ainda não conta como avaliação concluída.')
 
   const links = ([['Repositório', project.repositoryUrl], ['Aplicação', project.applicationUrl], ['Vídeo de apresentação', project.videoUrl]] as const).filter(([, url]) => url)
+  const memberNames = (project.memberNames ?? []).filter(Boolean)
 
   return (
     <>
       <PageHeader
         crumbs={crumbs}
         title={project.title}
-        subtitle={<span className="flex flex-wrap items-center gap-2">{project.teamName} <Badge tone="info">{projectCategory(project)}</Badge> <Badge tone={submitted ? 'success' : evaluation ? 'pending' : 'neutral'}>{submitted ? `Enviada (revisão ${evaluation!.revision})` : evaluation ? 'Rascunho' : 'Não iniciada'}</Badge></span>}
+        subtitle={
+          <span className="flex flex-col gap-1">
+            <span className="flex flex-wrap items-center gap-2">{project.teamName} <Badge tone="info">{projectCategory(project)}</Badge> <Badge tone={submitted ? 'success' : evaluation ? 'pending' : 'neutral'}>{submitted ? `Enviada (revisão ${evaluation!.revision})` : evaluation ? 'Rascunho' : 'Não iniciada'}</Badge></span>
+            {memberNames.length > 0 && <span className="text-sm text-slate-600"><span className="font-medium">Integrantes:</span> {memberNames.join(', ')}</span>}
+          </span>
+        }
       />
       {note && <div className="mb-6"><Alert tone="info">{note}</Alert></div>}
       {!windowOpen && <div className="mb-6"><Alert tone="info">{cycle.status === 'editing' ? 'As avaliações estão pausadas enquanto o servidor ajusta o ciclo. O que você salvou está preservado; volte quando ele reabrir.' : cycle.status === 'open' && now < cycle.startAt.toMillis() ? `As avaliações abrem em ${formatDateTime(cycle.startAt)}.` : 'O período de avaliação está fechado. Você pode apenas consultar sua resposta.'}</Alert></div>}

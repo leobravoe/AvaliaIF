@@ -59,6 +59,7 @@ import {
   saveStaffGrade,
   listPublicEvaluations,
   publicEvaluationId,
+  saveProject,
 } from '../../frontend/src/services/operations.ts'
 import { type Person, fullScores, hour, person, seedClass, setupEnvironment, studentEmail, teams } from './helpers.ts'
 
@@ -740,6 +741,25 @@ describe('identificadores no documento do ciclo', () => {
     expect(pub.member).toBe(false)
     if (pub.member) return
     expect(pub.projects).toHaveLength(5)
+    expect(JSON.stringify(pub.projects)).not.toContain('@')
+    // Decisão de 02/12: os nomes dos integrantes aparecem na tela de avaliação do público geral.
+    expect(pub.projects.find((item) => item.id === 'p1')!.memberNames).toEqual(teams[0]!.map((email) => email.split('@')[0]))
+  })
+
+  it('a cópia pública leva os nomes dos integrantes, mas não o e-mail guardado no lugar de um nome', async () => {
+    const { classId, cycleId } = await seedClass(staff, { open: false, settings: { publicVoting: true } })
+    const [first, ...rest] = teams[0]!
+    await saveProject(staff.db, classId, cycleId, 'p1', {
+      title: 'Projeto 1', description: '', teamName: 'Equipe 01', category: 'Jogos',
+      memberEmails: teams[0]!, memberNames: [first!, ...rest.map((email) => `Nome ${email.split('@')[0]}`)],
+      imageUrl: '', repositoryUrl: '', applicationUrl: '', videoUrl: '', instructions: '', order: 1,
+    })
+    await openCycle(staff.db, staff, classId, cycleId)
+
+    const visitor = person(env, 'fora4', 'visitante4@aluno.ifsc.edu.br')
+    const pub = await loadPublicCycle(visitor.db, visitor, classId, cycleId)
+    if (pub.member) throw new Error('o visitante não é da turma')
+    expect(pub.projects.find((item) => item.id === 'p1')!.memberNames).toEqual(rest.map((email) => `Nome ${email.split('@')[0]}`))
     expect(JSON.stringify(pub.projects)).not.toContain('@')
   })
 
