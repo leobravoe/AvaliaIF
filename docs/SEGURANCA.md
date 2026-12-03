@@ -290,6 +290,38 @@ npm run test:rules
 
 O bloco "turmas e matrículas" cobre a cor da turma; no bloco "identificadores no documento do ciclo", o teste "panorama e cópia pública dos projetos... não contêm e-mail de aluno" cobre `overview` e `publicProjects`.
 
+## Panorama de ameaças (03/12/2026)
+
+Pesquisa feita depois do alerta da NSA, da CISA e do ONCD de 02/12/2026 sobre criptografia pós-quântica, para atualizar o [prompt de pentest](prompts/PENTEST.md). Não é uma rodada: nenhuma regra ou código do app foi sondado.
+
+**O alerta.** A NSA pede que as organizações acelerem a migração para criptografia pós-quântica, porque laboratórios de IA relataram descobertas sobre os problemas matemáticos que a sustentam. O texto conjunto diz que não há ameaça imediata nem generalizada. O resultado que motivou o alerta é teórico: um algoritmo quântico para certos casos de Module-LWE e Ring-LWE, a família do ML-KEM e do ML-DSA, que o próprio repositório da descoberta e o grupo de revisão externo consideram impraticável nos parâmetros padronizados. A recomendação dos especialistas é continuar a migração, com esquemas híbridos e agilidade criptográfica. As páginas da NSA recusaram acesso automatizado; o resumo acima vem da imprensa e do repositório público.
+
+**Medição do transporte**, com `node scripts/seguranca/tls-pq.mjs` (Node 24.11.1, OpenSSL 3.5.4), feita do Brasil:
+
+| Host | Troca de chaves pós-quântica | TLS aceito | Chave do certificado |
+| --- | --- | --- | --- |
+| `leobravoe.github.io` (Fastly) | X25519MLKEM768 | 1.3 e 1.2 | RSA 2048 |
+| `avaliaif-516321.firebaseapp.com` | X25519MLKEM768 | 1.3 e 1.2 | EC P-256 |
+| `firestore`, `identitytoolkit` e `securetoken.googleapis.com`, `accounts.google.com`, `apis.google.com`, `www.gstatic.com` | X25519MLKEM768 | 1.3 a 1.0 | EC P-256 |
+
+- Navegadores atuais (Chrome e Edge 131+, Firefox 132+ no computador, Safari 26+) negociam X25519MLKEM768 por padrão. Tráfego de navegadores mais antigos cai para X25519 clássico.
+- A autenticação continua clássica: certificados RSA e ECDSA, e ID tokens do Firebase assinados com RS256. Falsificá-los exigiria um computador quântico capaz de quebrar RSA; gravar o tráfego hoje não ajuda contra tokens que expiram em cerca de uma hora.
+- O site não envia `Strict-Transport-Security`, CSP nem `X-Frame-Options`; `http://` redireciona com 301. O GitHub Pages não permite configurar cabeçalhos, e `github.io` não está na lista de preload de HSTS.
+
+**O que muda no pentest.** O prompt passou a tratar o atacante como alguém com agente de IA, a OWASP Top 10 de 2025 (com A03 Cadeia de suprimentos e A10 Falhar aberto) e três frentes novas: cadeia de suprimentos e GitHub Actions (zizmor, interpolação de `${{ }}` em `run:`, scripts de instalação, `npm audit signatures`), arquivos que instruem agentes de IA (`AGENTS.md`, `.claude/`, caracteres invisíveis) e transporte (o script acima, cabeçalhos e algoritmo dos tokens).
+
+**Conferência inicial do repositório**, sem sondar o app:
+
+- `npm audit signatures`: 849 pacotes com assinatura do registro verificada, 140 com atestação de proveniência.
+- Pacotes com scripts de instalação: `@firebase/util`, `core-js` e `protobufjs`.
+- Nenhum pacote de React Server Components; Vite 8.4.0.
+- `frontend/dist` sem sourcemaps nem token de depuração do App Check.
+- Nenhum caractere invisível em `AGENTS.md`, `CLAUDE.md`, `.claude/` e `docs/prompts/`.
+- Corrigido nesta mesma alteração, nos workflows:
+  - **Permissão de publicar no job errado.** `pages.yml` dava `pages: write` e `id-token: write` ao workflow inteiro, então o job `build`, que roda `npm ci` com scripts de instalação de terceiros, podia publicar o site. Uma dependência comprometida trocaria o AvaliaIF de todos. Agora o `build` tem só `contents: read` e `pages: read`, e as duas permissões ficam no job `deploy`, que só baixa o artefato e publica.
+  - **Injeção de template.** Os três workflows interpolavam `${{ github.ref }}`, `github.repository` e `github.sha` dentro de `run:`. Um nome de branch é texto de quem faz o push e pode conter `$(...)`. Como só quem tem escrita no repositório cria branches nele, e os forks rodam no próprio contexto, o impacto era baixo; ainda assim, os valores passam agora por `env:`.
+  - **Evidência:** `uvx zizmor --offline .github/workflows` (zizmor 1.33.1) apontava 5 achados de alta severidade (`template-injection`) antes e nenhum depois. O efeito das permissões só se confirma no primeiro deploy da `main` depois do merge.
+
 ## Acompanhamento das lacunas
 
 Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualize a linha e registre no ROADMAP.
@@ -305,3 +337,6 @@ Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualiz
 | Domínio do Google Workspace (`hd`) | Aceita: o token do Firebase não traz o claim; o e-mail verificado exige acesso à caixa institucional |
 | Console do Firebase e do Google Cloud | Conferida em 02/12/2026. Provedores: só Google. Ações do usuário: proteção contra enumeração de e-mails ligada. Domínios autorizados: `localhost`, `avaliaif-516321.firebaseapp.com`, `leobravoe.github.io` e `avaliaif-516321.web.app` (padrão, o console não permite remover; sem Hosting, nada é servido nele). API key "Browser key": restrita aos referenciadores `https://leobravoe.github.io/*` e `https://avaliaif-516321.firebaseapp.com/*` e às APIs Identity Toolkit, Token Service e Cloud Firestore (antes: sem restrição de site e 25 APIs). App Check: adiado para depois da homologação; se adotado, reincluir a Firebase App Check API na chave |
 | Regras em produção | Aberta: `npx firebase deploy --only firestore` pelo responsável |
+| Criptografia pós-quântica no transporte | Do provedor. Em 03/12/2026, troca de chaves X25519MLKEM768 em todos os hosts do app; certificados e tokens ainda clássicos. Repetir `tls-pq.mjs` a cada rodada |
+| HSTS e cabeçalhos no GitHub Pages | Aceita: o Pages não permite cabeçalhos; HTTPS por redirecionamento 301 e "Enforce HTTPS" |
+| TLS 1.0 e 1.1 nos serviços do Google | Do provedor: aceitos para clientes antigos; navegadores atuais não os negociam |

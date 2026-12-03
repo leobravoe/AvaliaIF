@@ -227,6 +227,16 @@ Próxima pendência: homologar o ciclo completo com contas reais.
 
 Próxima pendência: homologar o ciclo completo com contas reais.
 
+## Pentest atualizado para ameaças de 2026 (03/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Pesquisa sobre o alerta da NSA de 02/12/2026 (criptografia pós-quântica), ataques com IA, cadeia de suprimentos e novidades do Firebase, resumida em "Panorama de ameaças" de [SEGURANCA](SEGURANCA.md). O [prompt de pentest](prompts/PENTEST.md) passa a usar a OWASP Top 10 de 2025 e a cobrir cadeia de suprimentos e GitHub Actions, arquivos que instruem agentes de IA, transporte e criptografia, agregações e regras que falham abertas, CSP com Trusted Types, login por popup e o bundle publicado | Leitura das fontes e das notas da pesquisa; conferência do repositório com `npm audit signatures`, `npm query` de scripts de instalação, `npm ls` de pacotes RSC, busca de caracteres invisíveis e de sourcemaps no build |
+| `scripts/seguranca/tls-pq.mjs`: confere, só com handshakes, troca de chaves `X25519MLKEM768`, versões de TLS e chave do certificado dos hosts do app | Rodado em 03/12/2026: os oito hosts negociam `X25519MLKEM768`; `github.com`, de controle, falha como esperado |
+| Workflows: `pages: write` e `id-token: write` saem do job `build` (que roda `npm ci`) e ficam só no `deploy`; contexto do GitHub passado por `env:` em vez de interpolado em `run:` | `zizmor` 1.33.1: 5 achados altos antes, nenhum depois. CI do PR; o deploy se confirma no primeiro push na `main` |
+
+Próxima pendência: homologar o ciclo completo com contas reais; na próxima rodada de pentest, executar as frentes novas do prompt.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
