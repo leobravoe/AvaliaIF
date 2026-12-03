@@ -14,6 +14,12 @@ const MAX_CATEGORY_LENGTH = 60
 const projectCategory = (project: { category?: string | null }): string => project.category?.trim() || DEFAULT_PROJECT_CATEGORY
 /** Operações por lote de escrita. O Firestore aceita 500; a margem cobre documentos auxiliares. */
 const WRITE_BATCH_LIMIT = 450
+/**
+ * Projetos distintos por lote de escrita quando a regra de cada documento lê o projeto (atribuições
+ * e cópia pública). As regras aceitam 20 acessos a documentos por lote; acima de uns 8 projetos no
+ * mesmo lote, a abertura falhava (SEG-04).
+ */
+const PROJECTS_PER_RULES_BATCH = 4
 const MIN_WAIVER_REASON = 5
 /** Limite de co-servidores por turma; as regras validam até este número sem laços. */
 const MAX_CLASS_EDITORS = 10
@@ -149,6 +155,7 @@ export {
   MAX_CATEGORY_LENGTH,
   projectCategory,
   WRITE_BATCH_LIMIT,
+  PROJECTS_PER_RULES_BATCH,
   MIN_WAIVER_REASON,
   MAX_CLASS_EDITORS,
   CLASS_COLORS,

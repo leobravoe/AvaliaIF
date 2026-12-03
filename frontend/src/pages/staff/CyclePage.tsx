@@ -3,7 +3,7 @@ import { Navigate, useParams } from 'react-router-dom'
 import { PHASE_LABELS, derivePhase, pendingCount } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useAsync } from '../../hooks/useAsync.ts'
-import { clearCycleIdentifiers, getClass, getCycle, listMembers, listProjects } from '../../services/operations.ts'
+import { backfillProjectCopies, clearCycleIdentifiers, getClass, getCycle, listMembers, listProjects } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
 import { Alert, Badge, Spinner, Stat, Tabs } from '../../components/ui/index.tsx'
 import { formatDateTime, formatPercent, phaseTone } from '../../utils/format.ts'
@@ -31,6 +31,8 @@ const CyclePage = () => {
     ])
     // Ciclos antigos podem guardar e-mails de alunos em campos lidos pela turma (SEG-01).
     await clearCycleIdentifiers(db, classId, cycleId, cycle).catch(() => false)
+    // Ciclos abertos antes do SEG-03 podem não ter a cópia dos projetos que a turma passou a ler.
+    await backfillProjectCopies(db, classId, cycleId, cycle, projects).catch(() => 0)
     return { turma, cycle, projects, members }
   }, [classId, cycleId])
   const { tab, invalid, pathOf, select } = useRouteTab(CYCLE_TABS, 'config', cyclePath(classId, cycleId))

@@ -180,3 +180,11 @@ O AvaliaIF não implementa criptografia: TLS, certificados e assinatura dos toke
 - **O que cabe ao dono:** guardar menos dados e por menos tempo (e-mails só onde necessários, ciclos antigos apagados no prazo), que reduz o efeito de "colher agora, decifrar depois" e de qualquer vazamento futuro.
 - **Riscos aceitos do provedor:** certificados e tokens clássicos (RSA e ECDSA), falta de HSTS no `github.io` e TLS 1.0 e 1.1 aceitos pelo Google para clientes antigos ficam no quadro de lacunas de SEGURANCA.
 
+## 03/12/2026 — A turma lê a cópia dos projetos, não o projeto
+
+Complementa "Nenhum e-mail de aluno em documentos lidos pela turma ou pelo público" (01/12/2026), que não listava `projects`. Os documentos de `projects` guardam os e-mails dos integrantes e passam a ser lidos só pelo servidor. A turma e o público geral leem `publicProjects`, a cópia com os nomes e sem os e-mails, agora gravada em toda abertura e reabertura. O aluno descobre o próprio projeto pelo próprio documento em `participants` (`projectIds`). Motivo: [SEG-03](SEGURANCA.md#seg-03). Consequências:
+
+- **Lista de conferência:** a ausência de `@` vale também para `projects` do ponto de vista do aluno, e a lista de documentos compartilhados passa a ser: ciclo, `publicProjects`, `board`, `overview` e o próprio `participants`.
+- **Projeto alterado depois da abertura:** a cópia acompanha o projeto só na abertura e na reabertura, como as atribuições. Depois disso, as regras só deixam criar a cópia que faltar.
+- **Lotes que leem projetos nas regras:** limitados a 4 projetos distintos (`PROJECTS_PER_RULES_BATCH`, [SEG-04](SEGURANCA.md#seg-04)). Uma nova escrita em lote cuja regra leia outro documento por item deve usar `chunkByKey`.
+
