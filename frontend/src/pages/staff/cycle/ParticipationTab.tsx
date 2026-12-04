@@ -127,7 +127,7 @@ const ParticipationTab = ({ context }: { context: CycleContext }) => {
               <tr key={row.participant.email} className="border-t border-slate-100">
                 {canWaive && (
                   <td className="px-2 py-1.5 text-center">
-                    {row.pending > 0 && <input type="checkbox" className="size-4 accent-brand-600" aria-label={`Selecionar ${row.participant.name || row.participant.email}`} checked={chosen.has(row.participant.email)} onChange={(e) => toggle(row.participant.email, e.target.checked)} />}
+                    {row.pending > 0 && <input type="checkbox" name="selecionados" value={row.participant.email} className="size-4 accent-brand-600" aria-label={`Selecionar ${row.participant.name || row.participant.email}`} checked={chosen.has(row.participant.email)} onChange={(e) => toggle(row.participant.email, e.target.checked)} />}
                   </td>
                 )}
                 <th scope="row" className="sticky left-0 bg-white px-3 py-1.5 text-left font-normal">

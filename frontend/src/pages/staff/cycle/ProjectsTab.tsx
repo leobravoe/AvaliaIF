@@ -176,7 +176,7 @@ const ImportProjectsModal = ({ context, open, onClose }: { context: CycleContext
         <Field label="Cole aqui os grupos">{(id) => <Textarea id={id} rows={7} value={text} placeholder={IMPORT_EXAMPLE} onChange={(e) => setText(e.target.value)} />}</Field>
         <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-brand-700">
           <Upload className="size-4" aria-hidden /> Escolher arquivo CSV
-          <input type="file" accept=".csv,.tsv,.txt,text/csv,text/plain" className="sr-only" onChange={async (event) => {
+          <input type="file" name="arquivo-projetos" accept=".csv,.tsv,.txt,text/csv,text/plain" className="sr-only" onChange={async (event) => {
             const file = event.target.files?.[0]
             if (file) setText(await file.text())
             event.target.value = ''

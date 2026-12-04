@@ -2,7 +2,7 @@ import { copyFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
-import { type Plugin, defineConfig } from 'vite'
+import { type Plugin, defineConfig, loadEnv } from 'vite'
 
 /**
  * O GitHub Pages não reescreve rotas. Cópias do index.html cobrem os casos:
@@ -28,12 +28,13 @@ const spaFallback = (): Plugin => ({
  * botão do Google Identity Services (`accounts.google.com/gsi`); sem Client ID, cai no
  * `signInWithPopup`, que carrega `apis.google.com` e o iframe do `authDomain`.
  */
-const contentSecurityPolicy = (): Plugin => ({
+// `env`: arquivos .env do modo (ex.: --mode emulators) somados às variáveis do processo (CI).
+const contentSecurityPolicy = (env: Record<string, string>): Plugin => ({
   name: 'avaliaif-csp',
   apply: 'build',
   transformIndexHtml() {
-    const emulators = process.env.VITE_USE_EMULATORS === 'true' ? ['http://127.0.0.1:8080', 'http://127.0.0.1:9099'] : []
-    const authDomain = process.env.VITE_FIREBASE_AUTH_DOMAIN ?? 'avaliaif-516321.firebaseapp.com'
+    const emulators = env.VITE_USE_EMULATORS === 'true' ? ['http://127.0.0.1:8080', 'http://127.0.0.1:9099'] : []
+    const authDomain = env.VITE_FIREBASE_AUTH_DOMAIN || 'avaliaif-516321.firebaseapp.com'
     const policy = [
       "default-src 'self'",
       "script-src 'self' https://apis.google.com https://accounts.google.com/gsi/client",
@@ -56,9 +57,9 @@ const contentSecurityPolicy = (): Plugin => ({
 
 // GitHub Pages publica o site em https://<usuário>.github.io/avaliaif/.
 // VITE_BASE permite outro caminho (ex.: "/" num domínio próprio).
-export default defineConfig(({ command }) => ({
+export default defineConfig(({ command, mode }) => ({
   base: command === 'build' ? (process.env.VITE_BASE ?? '/avaliaif/') : '/',
-  plugins: [react(), tailwindcss(), contentSecurityPolicy(), spaFallback()],
+  plugins: [react(), tailwindcss(), contentSecurityPolicy({ ...loadEnv(mode, import.meta.dirname), ...process.env } as Record<string, string>), spaFallback()],
   build: {
     outDir: 'dist',
     sourcemap: false,

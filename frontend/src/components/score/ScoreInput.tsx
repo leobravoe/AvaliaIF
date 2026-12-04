@@ -77,6 +77,8 @@ const ScoreInputComponent = ({ criterion, raw, value, error, scale, rubric, disa
             <Plus className="size-4" aria-hidden />
           </button>
           <input
+            id={`${id}-value`}
+            name={`nota-${criterion.id}`}
             inputMode="decimal"
             disabled={disabled}
             aria-label={`Nota de ${criterion.name} (digite)`}
@@ -92,6 +94,8 @@ const ScoreInputComponent = ({ criterion, raw, value, error, scale, rubric, disa
       {/* Trilho: largura constante; o primeiro toque define a nota no ponto tocado. */}
       <div className="score-track mt-2" style={style}>
         <input
+          id={`${id}-range`}
+          name={`nota-${criterion.id}-faixa`}
           type="range"
           className={cx('score-range', empty && 'is-empty')}
           min={0}
