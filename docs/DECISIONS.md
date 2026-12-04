@@ -291,3 +291,7 @@ Para auditar o build de produção, gere-o com `vite build --mode emulators`, si
 
 Motivo: o Chrome apontou 16 campos sem `id` nem `name` no painel Issues. A primeira auditoria achou ainda a issue de desempenho `DocumentCookie`, do Firebase lendo `document.cookie` em busca de `__FIREBASE_DEFAULTS__`; `config/firebaseDefaults.ts` define o objeto vazio antes do Firebase e encerra a busca. Consequências: a auditoria não roda no CI, porque precisa do Chrome e de minutos de navegação; quem muda o front-end a roda antes de entregar. Botões que gravam, publicam ou excluem ficam fora da varredura automática e são conferidos à mão quando mudam.
 
+## 04/12/2026 — Exceção: `DocumentCookie` do botão do Google
+
+Decisão do responsável: a issue de desempenho `DocumentCookie` que o script do Google Identity Services (`accounts.google.com/gsi/client`) gera ao ler `document.cookie` fica aceita como exceção à regra 7 do [AGENTS](../AGENTS.md). Motivo: é código do Google, carregado enquanto o botão de login está na página, e a alternativa (voltar ao `signInWithPopup`) traria de volta os avisos de Cross-Origin-Opener-Policy no console. Consequências: a exceção vale só para essa issue e essa origem; qualquer outra issue, inclusive `DocumentCookie` do nosso código ou do Firebase, continua proibida. A auditoria nos emuladores não a mostra, porque lá o login não usa o botão do Google; em produção ela aparece só pelo protocolo DevTools, sem erro no console.
+

@@ -341,6 +341,8 @@ Próxima pendência: o responsável sai e entra pelo botão do Google em produç
 
 Bateria: `test:unit` 62, typecheck e build verdes.
 
+Conferido depois da publicação, num Chrome via Playwright: páginas públicas com 200, sem campos sem `id`/`name` e sem mensagens no console. Sobra a issue `DocumentCookie` do script do botão do Google, aceita como exceção ([DECISIONS](DECISIONS.md)).
+
 Próxima pendência: rodar `npm run auditar:console` a cada mudança no front-end e conferir à mão os botões que gravam, que a varredura pula.
 
 ## Etapa 11 — implantação

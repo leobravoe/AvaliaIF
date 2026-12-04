@@ -47,6 +47,8 @@ const audit = async (browser, email) => {
     const detail = Object.values(issue.details)[0] ?? {}
     const type = detail.errorType ?? detail.performanceIssueType ?? detail.violationType ?? detail.mixedContentType ?? ''
     const source = detail.sourceCodeLocation?.url?.split('?')[0] ?? detail.blockedURL ?? ''
+    // Exceção aceita (DECISIONS, 04/12/2026): leitura de cookie pelo script do botão do Google.
+    if (type === 'DocumentCookie' && source === 'https://accounts.google.com/gsi/client') return
     add(`issue ${issue.code}`, `${type} ${source}`.trim() || JSON.stringify(issue.details).slice(0, 200), `${email} ${where}`)
   })
   await cdp.send('Audits.enable')
