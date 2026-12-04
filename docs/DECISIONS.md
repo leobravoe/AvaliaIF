@@ -97,7 +97,7 @@ A importação de alunos deixou de usar o PDF impresso da página Participantes:
 
 O site passou de `HashRouter` (`/avaliaif/#/servidor/...`) para `BrowserRouter` (`/avaliaif/servidor/...`), e cada aba e filtro passou a ter endereço, para que o F5 e um link copiado abram exatamente a mesma tela. As consequências:
 
-- **GitHub Pages:** o build copia o `index.html` para `404.html`. Um link direto responde com status 404, mas o navegador mostra o app normalmente; não há servidor nem serviço novo, e o plano Spark não muda.
+- **GitHub Pages:** o build copia o `index.html` para `404.html`. Um link direto responde com status 404, mas o navegador mostra o app normalmente; não há servidor nem serviço novo, e o plano Spark não muda. Revisto em 04/12/2026 ("Console sem erros").
 - **Links antigos:** endereços e QR Codes com `#/` continuam válidos, porque são convertidos ao carregar.
 - **Privacidade:** o aluno escolhido na Visão do aluno não vai para a URL; fica só no navegador.
 
@@ -263,3 +263,11 @@ A cada rodada, o agente confere as configurações do Firebase, do Google Cloud 
 - **Extensão desconectada:** os itens ficam como não conferidos no relatório, sem trocar de navegador.
 - **Confirmação de identidade:** passkey, códigos e "sudo mode" ficam com o responsável.
 - **Configuração esperada:** um item fora dela é achado, com `SEG-NN`.
+
+## 04/12/2026 — Console sem erros: rotas fixas, `?rota=` e botão do Google
+
+Decisão do responsável: o site não deve registrar erros no console. Duas causas foram corrigidas:
+
+- **404 do GitHub Pages:** o build passa a copiar o `index.html` também para `entrar.html`, `servidor.html` e `aluno.html`, que o Pages serve com status 200 em `/avaliaif/entrar` etc. QR Codes, links de votação copiados e o iframe do modo celular da Visão do aluno apontam para a raiz com `?rota=/caminho` (`frontend/src/routing.ts`), e o app troca o endereço pelo caminho limpo antes do roteador. Só caminhos internos são aceitos. Continua com 404 o F5 ou um endereço colado de uma página profunda (turma, ciclo) e os QR Codes gerados antes desta mudança; o `404.html` segue abrindo o app nesses casos. Endereços com `#` foram descartados para manter as URLs limpas.
+- **Avisos de Cross-Origin-Opener-Policy no login:** vinham do `signInWithPopup`, que consulta `window.closed` da janela do Google. Com `VITE_GOOGLE_CLIENT_ID` (Client ID Web do OAuth, público), o login usa o botão do Google Identity Services, que devolve um ID token trocado por sessão com `signInWithCredential`. Sem a variável e nos emuladores, o popup continua. Consequências: a CSP libera `accounts.google.com/gsi/` (script, estilo e conexão); a origem `https://leobravoe.github.io` precisa estar nas "Origens JavaScript autorizadas" desse Client ID no Google Cloud; nada muda no plano Spark.
+

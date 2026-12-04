@@ -8,6 +8,7 @@ import { ScoreBars } from '../../../components/charts/index.tsx'
 import { Alert, Button, Card, Field, Select, Spinner, Stat, cx } from '../../../components/ui/index.tsx'
 import { useQueryParam } from '../../../utils/routes.ts'
 import { storeViewAs } from '../../../utils/viewAs.ts'
+import { entryHref } from '../../../routing.ts'
 import { StudentScreen, hasPublication, useStage, type Stage } from './StudentScreen.tsx'
 import { VISIBILITY_LABELS, type Visibility, usePreviewData, usePreviewOptions } from './previewData.ts'
 import type { CycleContext } from './types.ts'
@@ -71,7 +72,7 @@ const StudentViewTab = ({ context, initialEmail, onSelect }: { context: CycleCon
   if (!chosen) return <Alert tone="info">Cadastre alunos ativos e projetos para ver a tela do aluno.</Alert>
 
   const ownProject = projects.find((project) => project.memberEmails.includes(chosen.email))
-  const phoneSrc = `${import.meta.env.BASE_URL}servidor/turmas/${classId}/ciclos/${cycleId}/tela-do-aluno${location.search}`
+  const phoneSrc = entryHref(`/servidor/turmas/${classId}/ciclos/${cycleId}/tela-do-aluno${location.search}`)
   const review = summary.preview?.review
   const ranked = review ? [...review.projects].sort((a, b) => (b.statistics?.average ?? -1) - (a.statistics?.average ?? -1)) : []
 

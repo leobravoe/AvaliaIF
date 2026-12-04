@@ -1,14 +1,17 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { STAFF_DOMAIN, STUDENT_DOMAIN } from '@avaliaif/shared'
 import { useAuth } from '../../contexts/AuthContext.tsx'
-import { firebaseConfigured, useEmulators } from '../../config/firebase.ts'
+import { firebaseConfigured, googleClientId, useEmulators } from '../../config/firebase.ts'
+import { GoogleSignInButton } from '../../components/GoogleSignInButton.tsx'
 import { Alert, Button, Input, Spinner } from '../../components/ui/index.tsx'
 
 const LoginPage = () => {
   const auth = useAuth()
   const [email, setEmail] = useState('prof@ifsc.edu.br')
   const from = (useLocation().state as { from?: string } | null)?.from
+  const { signInWithIdToken: signInWithToken } = auth
+  const signInWithIdToken = useCallback((token: string) => void signInWithToken(token), [signInWithToken])
   if (auth.loading && !auth.error) return <Spinner />
   if (auth.user) return <Navigate to={from && from.startsWith('/') ? from : '/'} replace />
   return (
@@ -28,7 +31,9 @@ const LoginPage = () => {
           <div className="mb-4"><Alert tone="pending" title="Firebase não configurado">Defina as variáveis VITE_FIREBASE_* (veja frontend/.env.example).</Alert></div>
         )}
         {auth.error && <div className="mb-4"><Alert tone="danger">{auth.error}</Alert></div>}
-        <Button className="w-full" onClick={() => void auth.signIn()} disabled={!firebaseConfigured}>Entrar com Google</Button>
+        {googleClientId && firebaseConfigured
+          ? <GoogleSignInButton clientId={googleClientId} onCredential={signInWithIdToken} />
+          : <Button className="w-full" onClick={() => void auth.signIn()} disabled={!firebaseConfigured}>Entrar com Google</Button>}
         {useEmulators && (
           <form className="mt-6 space-y-2 border-t border-slate-200 pt-4" onSubmit={(event) => { event.preventDefault(); void auth.signInEmulator(email.trim().toLowerCase()) }}>
             <p className="text-xs text-amber-800">Modo emulador: entre com uma conta Google fictícia.</p>
