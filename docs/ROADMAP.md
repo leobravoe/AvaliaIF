@@ -324,7 +324,9 @@ Próxima pendência: acompanhar os ciclos reais e repetir o `/pentest` a cada mu
 
 Bateria: `test:unit` 61, typecheck e build verdes.
 
-Próxima pendência: depois da publicação, criar a variável `VITE_GOOGLE_CLIENT_ID` no repositório, conferir a origem `https://leobravoe.github.io` no Client ID do Google Cloud e repetir a auditoria do console em produção, inclusive o login.
+Ativação (04/12/2026): variável `VITE_GOOGLE_CLIENT_ID` criada no repositório, origem `https://leobravoe.github.io` adicionada às origens JavaScript do Client ID Web no Google Cloud e site republicado. Em produção: `/entrar`, `/servidor` e `/aluno` com 200, Client ID presente no bundle e iframe do modo celular com 200 mostrando a tela do aluno.
+
+Próxima pendência: o responsável sai e entra pelo botão do Google em produção e confere que o console fica sem avisos de Cross-Origin-Opener-Policy.
 
 ## Etapa 11 — implantação
 
