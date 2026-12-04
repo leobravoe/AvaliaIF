@@ -330,6 +330,19 @@ Service worker contra o 404 no F5 (`frontend/public/sw.js`), depois de pesquisa 
 
 Próxima pendência: o responsável sai e entra pelo botão do Google em produção e confere que o console fica sem avisos de Cross-Origin-Opener-Policy.
 
+## Console e Issues sem mensagens: regra e auditoria (04/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Campos sem `id` nem `name` corrigidos: `Input`, `Select`, `Textarea` e `Checkbox` geram id com `useId`; `ScoreInput`, campos de arquivo (alunos e projetos) e seleção da Participação ganharam `id`/`name` | `form-fields.test.ts` acusava 9 pontos antes da correção e passa depois |
+| Issue `DocumentCookie` do Firebase eliminada (`config/firebaseDefaults.ts`) | Auditoria antes: 178 issues de campo + 1 `DocumentCookie`; depois: nenhuma |
+| CSP do build `--mode emulators` passa a liberar os emuladores (`loadEnv` no `vite.config.ts`); o build de produção continua sem eles | `connect-src` conferido nos dois builds |
+| Regra 7 no [AGENTS](../AGENTS.md), teste estático `form-fields.test.ts` no CI e `npm run auditar:console` (`scripts/console/auditar.mjs`): issues do Chrome pelo protocolo DevTools, console, HTTP 4xx/5xx e campos sem `id`/`name`, como servidor, aluno da turma e aluno de fora | Emuladores + seed: zero achados no `dev:emulators` e no build de produção servido como no Pages |
+
+Bateria: `test:unit` 62, typecheck e build verdes.
+
+Próxima pendência: rodar `npm run auditar:console` a cada mudança no front-end e conferir à mão os botões que gravam, que a varredura pula.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

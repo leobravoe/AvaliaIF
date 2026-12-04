@@ -142,7 +142,7 @@ const MembersTab = ({ classId }: { classId: string }) => {
           <Field label="Lista">{(id) => <Textarea id={id} rows={6} value={text} onChange={(e) => (looksLikeSigaa(e.target.value) ? pasteSigaa(e.target.value) : setText(e.target.value))} placeholder={'Um e-mail institucional por linha:\nana.souza@aluno.ifsc.edu.br\nbruno.lima@aluno.ifsc.edu.br\n\nou um CSV com cabeçalho:\nemail,nome,matricula\nana.souza@aluno.ifsc.edu.br,Ana Souza,2026001'} />}</Field>
           <label className="mt-3 inline-flex cursor-pointer items-center gap-2 text-sm font-semibold text-brand-700">
             <Upload className="size-4" aria-hidden /> Escolher arquivo CSV
-            <input type="file" accept=".csv,text/csv,text/plain" className="sr-only" onChange={async (event) => {
+            <input type="file" name="arquivo-alunos" accept=".csv,text/csv,text/plain" className="sr-only" onChange={async (event) => {
               const file = event.target.files?.[0]
               if (file) setText(await file.text())
               event.target.value = ''

@@ -23,7 +23,8 @@
     "test:unit": "npm run unit --workspace tests",
     "test:rules": "firebase emulators:exec --project demo-avaliaif --only firestore,auth \"npm run security --workspace tests\"",
     "videos:capturar": "node scripts/videos/capturar.mjs",
-    "videos:montar": "python scripts/videos/montar.py"
+    "videos:montar": "python scripts/videos/montar.py",
+    "auditar:console": "node scripts/console/auditar.mjs"
   },
   "devDependencies": {
     "firebase-tools": "15.37.0",

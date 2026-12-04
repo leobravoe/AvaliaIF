@@ -61,16 +61,30 @@ const Field = ({ label, hint, error, children }: { label: string; hint?: string;
 
 const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-ink disabled:bg-slate-100 disabled:text-slate-500'
 
-const Input = (props: InputHTMLAttributes<HTMLInputElement>) => <input {...props} className={cx(inputClass, props.className)} />
-const Textarea = (props: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea rows={3} {...props} className={cx(inputClass, props.className)} />
-const Select = (props: SelectHTMLAttributes<HTMLSelectElement>) => <select {...props} className={cx(inputClass, props.className)} />
+// Todo campo leva um id (o do Field, ou um gerado): o Chrome aponta campos sem id nem name
+// ("A form field element should have an id or name attribute") porque atrapalham o preenchimento automático.
+const Input = (props: InputHTMLAttributes<HTMLInputElement>) => {
+  const fallback = useId()
+  return <input {...props} id={props.id ?? fallback} className={cx(inputClass, props.className)} />
+}
+const Textarea = (props: TextareaHTMLAttributes<HTMLTextAreaElement>) => {
+  const fallback = useId()
+  return <textarea rows={3} {...props} id={props.id ?? fallback} className={cx(inputClass, props.className)} />
+}
+const Select = (props: SelectHTMLAttributes<HTMLSelectElement>) => {
+  const fallback = useId()
+  return <select {...props} id={props.id ?? fallback} className={cx(inputClass, props.className)} />
+}
 
-const Checkbox = ({ label, checked, onChange, disabled, hint }: { label: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean; hint?: string }) => (
-  <label className={cx('flex items-start gap-2 text-sm', disabled && 'text-slate-500')}>
-    <input type="checkbox" className="mt-0.5 size-4 accent-brand-600" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
-    <span>{label}{hint && <span className="block text-xs text-slate-500">{hint}</span>}</span>
-  </label>
-)
+const Checkbox = ({ label, checked, onChange, disabled, hint }: { label: string; checked: boolean; onChange: (value: boolean) => void; disabled?: boolean; hint?: string }) => {
+  const id = useId()
+  return (
+    <label htmlFor={id} className={cx('flex items-start gap-2 text-sm', disabled && 'text-slate-500')}>
+      <input id={id} type="checkbox" className="mt-0.5 size-4 accent-brand-600" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <span>{label}{hint && <span className="block text-xs text-slate-500">{hint}</span>}</span>
+    </label>
+  )
+}
 
 type Tone = 'success' | 'pending' | 'danger' | 'neutral' | 'info'
 

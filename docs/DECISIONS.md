@@ -280,3 +280,14 @@ Complementa "Console sem erros" (04/12/2026). O build publica `sw.js` (`frontend
 - **Recarregamento forçado (Ctrl+Shift+R):** ignora o worker e mostra o 404, como em qualquer site.
 - **Plano Spark:** nada muda; é um arquivo estático no Pages, permitido pela CSP (`worker-src 'self'`).
 
+## 04/12/2026 — Regra: console e Issues do navegador sem mensagens
+
+Decisão do responsável: nenhuma página ou ação do site deve gerar erro, aviso ou issue no console do navegador (item 7 do [AGENTS](../AGENTS.md)). Duas verificações sustentam a regra:
+
+- **`tests/unit/form-fields.test.ts`** (roda no CI com `test:unit`): todo `<input>`, `<select>` e `<textarea>` escrito no JSX precisa de `id` ou `name`. Os componentes `Input`, `Select`, `Textarea` e `Checkbox` geram um id com `useId` quando a página não passa um.
+- **`npm run auditar:console`** (`scripts/console/auditar.mjs`, manual, com emuladores, seed e `dev:emulators`): entra como servidor, aluno da turma e aluno de fora, percorre links, abas e botões que só abrem telas, e falha com issues do Chrome (protocolo DevTools, domínio Audits), mensagens de erro ou aviso, respostas 4xx/5xx e campos sem `id`/`name`.
+
+Para auditar o build de produção, gere-o com `vite build --mode emulators`, sirva `frontend/dist` em `/avaliaif/` e use `AUDIT_BASE_URL=http://localhost:5000/avaliaif`.
+
+Motivo: o Chrome apontou 16 campos sem `id` nem `name` no painel Issues. A primeira auditoria achou ainda a issue de desempenho `DocumentCookie`, do Firebase lendo `document.cookie` em busca de `__FIREBASE_DEFAULTS__`; `config/firebaseDefaults.ts` define o objeto vazio antes do Firebase e encerra a busca. Consequências: a auditoria não roda no CI, porque precisa do Chrome e de minutos de navegação; quem muda o front-end a roda antes de entregar. Botões que gravam, publicam ou excluem ficam fora da varredura automática e são conferidos à mão quando mudam.
+
