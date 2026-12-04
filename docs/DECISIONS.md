@@ -271,3 +271,12 @@ Decisão do responsável: o site não deve registrar erros no console. Duas caus
 - **404 do GitHub Pages:** o build passa a copiar o `index.html` também para `entrar.html`, `servidor.html` e `aluno.html`, que o Pages serve com status 200 em `/avaliaif/entrar` etc. QR Codes, links de votação copiados e o iframe do modo celular da Visão do aluno apontam para a raiz com `?rota=/caminho` (`frontend/src/routing.ts`), e o app troca o endereço pelo caminho limpo antes do roteador. Só caminhos internos são aceitos. Continua com 404 o F5 ou um endereço colado de uma página profunda (turma, ciclo) e os QR Codes gerados antes desta mudança; o `404.html` segue abrindo o app nesses casos. Endereços com `#` foram descartados para manter as URLs limpas.
 - **Avisos de Cross-Origin-Opener-Policy no login:** vinham do `signInWithPopup`, que consulta `window.closed` da janela do Google. Com `VITE_GOOGLE_CLIENT_ID` (Client ID Web do OAuth, público), o login usa o botão do Google Identity Services, que devolve um ID token trocado por sessão com `signInWithCredential`. Sem a variável e nos emuladores, o popup continua. Consequências: a CSP libera `accounts.google.com/gsi/` (script, estilo e conexão); a origem `https://leobravoe.github.io` precisa estar nas "Origens JavaScript autorizadas" desse Client ID no Google Cloud; nada muda no plano Spark.
 
+## 04/12/2026 — Service worker contra o 404 no F5
+
+Complementa "Console sem erros" (04/12/2026). O build publica `sw.js` (`frontend/public/sw.js`), registrado no escopo `/avaliaif/`. Em navegações dentro do site para caminhos sem extensão, ele busca a raiz `/avaliaif/` (status 200), e o roteador mostra a página do endereço. Motivo: pela pesquisa, o GitHub Pages não tem reescrita de rotas, e o `404.html`, inclusive com o redirecionamento do spa-github-pages, sempre responde 404. Consequências:
+
+- **F5 e endereços colados:** sem 404 depois da primeira visita ao site naquele navegador. A primeira abertura de um endereço profundo ainda recebe 404 (o worker não existe ainda); os links gerados pelo app usam `?rota=`.
+- **Sem cache:** a raiz vem sempre da rede; uma publicação nova vale no próximo carregamento. Arquivos com extensão e a raiz seguem direto para a rede.
+- **Recarregamento forçado (Ctrl+Shift+R):** ignora o worker e mostra o 404, como em qualquer site.
+- **Plano Spark:** nada muda; é um arquivo estático no Pages, permitido pela CSP (`worker-src 'self'`).
+

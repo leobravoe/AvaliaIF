@@ -10,6 +10,11 @@ import './index.css'
 // `spaFallback` em vite.config.ts e `src/routing.ts`.
 restoreRouteFromQuery()
 
+// Evita o 404 do Pages no F5 de páginas profundas (veja public/sw.js). Só no build publicado.
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL }).catch(() => undefined)
+}
+
 // Links antigos com "#/" (inclusive QR Codes já impressos) viram o endereço equivalente sem "#".
 if (window.location.hash.startsWith('#/')) {
   window.history.replaceState(null, '', `${basename}${window.location.hash.slice(1)}`)
