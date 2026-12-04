@@ -326,6 +326,8 @@ Bateria: `test:unit` 61, typecheck e build verdes.
 
 Ativação (04/12/2026): variável `VITE_GOOGLE_CLIENT_ID` criada no repositório, origem `https://leobravoe.github.io` adicionada às origens JavaScript do Client ID Web no Google Cloud e site republicado. Em produção: `/entrar`, `/servidor` e `/aluno` com 200, Client ID presente no bundle e iframe do modo celular com 200 mostrando a tela do aluno.
 
+Service worker contra o 404 no F5 (`frontend/public/sw.js`), depois de pesquisa na web (o Pages não reescreve rotas; o `404.html` sempre responde 404). Verificação: build servido como no Pages, num Chrome via Playwright: depois da primeira visita, caminho profundo, F5 e link de votação respondem 200 pelo worker, sem mensagens no console; arquivo inexistente com extensão continua 404.
+
 Próxima pendência: o responsável sai e entra pelo botão do Google em produção e confere que o console fica sem avisos de Cross-Origin-Opener-Policy.
 
 ## Etapa 11 — implantação
