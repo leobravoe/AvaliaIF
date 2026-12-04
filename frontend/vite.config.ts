@@ -5,16 +5,19 @@ import react from '@vitejs/plugin-react'
 import { type Plugin, defineConfig } from 'vite'
 
 /**
- * O GitHub Pages devolve o 404.html para qualquer caminho que não seja um arquivo. Sendo uma cópia
- * do index.html, o app abre em qualquer rota (ex.: F5 em /avaliaif/servidor/turmas/…) e o
- * roteador mostra a página certa.
+ * O GitHub Pages não reescreve rotas. Cópias do index.html cobrem os casos:
+ * - `entrar.html`, `servidor.html` e `aluno.html`: o Pages serve `/avaliaif/entrar` a partir de
+ *   `entrar.html` com status 200, então as rotas fixas abrem sem 404 no console;
+ * - `404.html`: qualquer outro caminho (ex.: F5 em /avaliaif/servidor/turmas/…) ainda abre o app,
+ *   mas com status 404. Links gerados pelo app usam `?rota=` (veja `src/routing.ts`) para evitar isso.
  */
+const STATIC_ROUTES = ['entrar', 'servidor', 'aluno', '404']
 const spaFallback = (): Plugin => ({
   name: 'avaliaif-spa-404',
   apply: 'build',
   closeBundle() {
     const dist = resolve(import.meta.dirname, 'dist')
-    copyFileSync(resolve(dist, 'index.html'), resolve(dist, '404.html'))
+    for (const route of STATIC_ROUTES) copyFileSync(resolve(dist, 'index.html'), resolve(dist, `${route}.html`))
   },
 })
 
@@ -22,6 +25,7 @@ const spaFallback = (): Plugin => ({
  * Política de segurança de conteúdo. O GitHub Pages não envia cabeçalhos, então ela vai numa
  * `<meta http-equiv>`, só no build (o servidor de desenvolvimento usa scripts inline do Vite).
  * A meta não aceita `frame-ancestors`, `report-uri` nem modo report-only. O login usa
+ * botão do Google Identity Services (`accounts.google.com/gsi`); sem Client ID, cai no
  * `signInWithPopup`, que carrega `apis.google.com` e o iframe do `authDomain`.
  */
 const contentSecurityPolicy = (): Plugin => ({
@@ -32,13 +36,14 @@ const contentSecurityPolicy = (): Plugin => ({
     const authDomain = process.env.VITE_FIREBASE_AUTH_DOMAIN ?? 'avaliaif-516321.firebaseapp.com'
     const policy = [
       "default-src 'self'",
-      "script-src 'self' https://apis.google.com",
+      "script-src 'self' https://apis.google.com https://accounts.google.com/gsi/client",
       ['connect-src', "'self'", 'https://firestore.googleapis.com', 'https://identitytoolkit.googleapis.com',
-        'https://securetoken.googleapis.com', 'https://www.googleapis.com', 'https://apis.google.com', ...emulators].join(' '),
+        'https://securetoken.googleapis.com', 'https://www.googleapis.com', 'https://apis.google.com',
+        'https://accounts.google.com/gsi/', ...emulators].join(' '),
       ['frame-src', "'self'", `https://${authDomain}`, 'https://accounts.google.com', ...emulators].join(' '),
       "img-src 'self' data: blob: https:",
       "media-src 'self'",
-      "style-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style",
       "font-src 'self' data:",
       "worker-src 'self' blob:",
       "object-src 'none'",

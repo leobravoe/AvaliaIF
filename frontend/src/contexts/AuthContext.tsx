@@ -12,6 +12,8 @@ interface AuthState {
   loading: boolean
   error: string | null
   signIn: () => Promise<void>
+  /** Entra com o ID token devolvido pelo botão do Google Identity Services. */
+  signInWithIdToken: (idToken: string) => Promise<void>
   /** Somente nos emuladores: entra com uma conta Google fictícia. */
   signInEmulator: (email: string) => Promise<void>
   signOutUser: () => Promise<void>
@@ -64,6 +66,14 @@ const AuthProvider = ({ children }: { children: ReactNode }) => {
       } catch (cause) {
         const code = (cause as { code?: string }).code ?? ''
         if (!code.includes('popup-closed') && !code.includes('cancelled-popup')) setError('Não foi possível entrar. Tente novamente.')
+      }
+    },
+    signInWithIdToken: async (idToken: string) => {
+      setError(null)
+      try {
+        await signInWithCredential(auth, GoogleAuthProvider.credential(idToken))
+      } catch {
+        setError('Não foi possível entrar. Tente novamente.')
       }
     },
     signInEmulator: async (email: string) => {

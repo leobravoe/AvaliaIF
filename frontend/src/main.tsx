@@ -3,11 +3,12 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App.tsx'
 import { AuthProvider } from './contexts/AuthContext.tsx'
+import { basename, restoreRouteFromQuery } from './routing.ts'
 import './index.css'
 
-// Endereços limpos (https://…/avaliaif/servidor/…). O GitHub Pages não reescreve rotas, então o
-// build publica uma cópia do index.html como 404.html: qualquer caminho carrega o app.
-const basename = import.meta.env.BASE_URL.replace(/\/$/, '')
+// Endereços limpos (https://…/avaliaif/servidor/…). O GitHub Pages não reescreve rotas: veja
+// `spaFallback` em vite.config.ts e `src/routing.ts`.
+restoreRouteFromQuery()
 
 // Links antigos com "#/" (inclusive QR Codes já impressos) viram o endereço equivalente sem "#".
 if (window.location.hash.startsWith('#/')) {

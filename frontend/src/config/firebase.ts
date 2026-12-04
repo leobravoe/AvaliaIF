@@ -25,6 +25,9 @@ if (useEmulators) {
   connectFirestoreEmulator(db, '127.0.0.1', 8080)
 }
 
+/** Client ID Web do OAuth: com ele, o login usa o botão do Google Identity Services. */
+const googleClientId = useEmulators ? undefined : import.meta.env.VITE_GOOGLE_CLIENT_ID || undefined
+
 const firebaseConfigured = useEmulators || Boolean(import.meta.env.VITE_FIREBASE_API_KEY && import.meta.env.VITE_FIREBASE_APP_ID)
 
-export { app, auth, db, googleProvider, useEmulators, firebaseConfigured }
+export { app, auth, db, googleProvider, googleClientId, useEmulators, firebaseConfigured }

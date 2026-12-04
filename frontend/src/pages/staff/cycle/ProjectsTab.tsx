@@ -6,6 +6,7 @@ import { useAction } from '../../../hooks/useAsync.ts'
 import { type ProjectInput, deleteProject, importProjects, saveProject } from '../../../services/operations.ts'
 import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Textarea, cx } from '../../../components/ui/index.tsx'
 import type { CycleContext } from './types.ts'
+import { entryUrl } from '../../../routing.ts'
 import { HelpVideo } from '../../../components/ui/HelpVideo.tsx'
 
 const emptyProject = (order: number): ProjectInput => ({
@@ -25,19 +26,16 @@ const emptyProject = (order: number): ProjectInput => ({
 
 const validUrl = (value: string) => !value || /^https:\/\/\S+$/.test(value)
 
-/** Link que leva o aluno diretamente ao formulário do projeto (após o login). */
-const siteBase = () => `${window.location.origin}${import.meta.env.BASE_URL.replace(/\/$/, '')}`
-
 /**
  * Link do QR Code de um projeto. Com votação do público geral, aponta para a página pública, que
  * leva os alunos da turma à avaliação obrigatória deles; sem ela, vai direto à avaliação da turma.
  */
 const evaluationLink = (classId: string, cycleId: string, projectId: string, publicVoting: boolean) =>
   publicVoting
-    ? `${siteBase()}/aluno/publico/${classId}/${cycleId}/avaliar/${projectId}`
-    : `${siteBase()}/aluno/turmas/${classId}/ciclos/${cycleId}/avaliar/${projectId}`
+    ? entryUrl(`/aluno/publico/${classId}/${cycleId}/avaliar/${projectId}`)
+    : entryUrl(`/aluno/turmas/${classId}/ciclos/${cycleId}/avaliar/${projectId}`)
 
-const publicCycleLink = (classId: string, cycleId: string) => `${siteBase()}/aluno/publico/${classId}/${cycleId}`
+const publicCycleLink = (classId: string, cycleId: string) => entryUrl(`/aluno/publico/${classId}/${cycleId}`)
 
 const QrModal = ({ url, title, onClose }: { url: string | null; title: string; onClose: () => void }) => {
   const [image, setImage] = useState<string | null>(null)

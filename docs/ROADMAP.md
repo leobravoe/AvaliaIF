@@ -314,6 +314,18 @@ Conferido depois da publicação: no site, com a conta real, o login pela janela
 
 Próxima pendência: acompanhar os ciclos reais e repetir o `/pentest` a cada mudança relevante.
 
+## Console sem erros em produção (04/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Auditoria no Chrome em produção, com a conta do servidor: turmas, abas da turma, abas do ciclo, Visão do aluno (computador e celular, três etapas). Só carregamentos diretos de caminhos profundos (404 do Pages) e o login por popup (avisos de COOP) geravam mensagens | `performance` da página: 404 em `/avaliaif/servidor` e no iframe `tela-do-aluno`; navegação por cliques sem erros |
+| `entrar.html`, `servidor.html` e `aluno.html` no build; QR Codes, links de votação e iframe do celular via `?rota=` (`frontend/src/routing.ts`) | `routing.test.ts` (ida e volta, destinos externos recusados); build servido como no Pages: `/avaliaif/entrar` e `/avaliaif/servidor` com 200, `?rota=/aluno/publico/…` leva ao login guardando o destino, `?rota=//outro-site` fica no site |
+| Login pelo botão do Google Identity Services com `VITE_GOOGLE_CLIENT_ID`; popup do Firebase como reserva | Build local com o Client ID: botão renderizado sob a CSP, sem erros na página |
+
+Bateria: `test:unit` 61, typecheck e build verdes.
+
+Próxima pendência: depois da publicação, criar a variável `VITE_GOOGLE_CLIENT_ID` no repositório, conferir a origem `https://leobravoe.github.io` no Client ID do Google Cloud e repetir a auditoria do console em produção, inclusive o login.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
