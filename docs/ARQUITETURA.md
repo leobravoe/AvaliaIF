@@ -13,6 +13,8 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 | `users/{uid}` | o próprio usuário | o próprio usuário | O papel deve coincidir com o domínio do token. Serve só como perfil; a autorização vem do token. |
 | `evaluationTemplates/{id}` | servidor dono | servidor dono | Critérios, rubrica e regras reutilizáveis. |
 | `classes/{classId}` | servidor dono; co-servidores (exceto `editorEmails` e `status`; podem só retirar o próprio e-mail de `editorEmails` para deixar a turma) | dono e co-servidores; aluno com matrícula ativa | Sem exclusão. Arquivamento por `status`, só pelo dono. `editorEmails` lista até 10 servidores `@ifsc.edu.br` que gerenciam a turma. |
+| `classDirectory/{classId}` | servidor dono, com a turma ativa | qualquer aluno IFSC; dono | Turma visível para pedidos de inclusão: cópia de nome, disciplina, curso, câmpus, período, cor e e-mail do responsável, conferida campo a campo com a turma. Sem e-mail de aluno. Apagada ao esconder ou arquivar. |
+| `classes/{c}/joinRequests/{email}` | o próprio aluno (pede, cancela, pede de novo); dono (aceita com a matrícula na mesma escrita, ou recusa) | o próprio aluno (também por consulta de grupo); dono | Um por aluno e turma. Nome conferido com o token Google. Recusado, só o servidor reconsidera. |
 | `classes/{c}/members/{email}` | servidor dono | dono; o próprio aluno | O id é o e-mail normalizado. Reimportar não duplica. O aluno encontra as turmas por consulta de grupo `members where email == eu`. |
 | `classes/{c}/auditLogs/{id}` | servidor dono, só inclusão, junto da transição | dono | Toda transição crítica exige um registro novo na mesma requisição, e todo registro exige que o ciclo aponte para ele (`lastAuditId` ou `lastWaiver`) na mesma escrita ([SEG-02](SEGURANCA.md#seg-02)). |
 | `classes/{c}/cycles/{cycleId}` | servidor (transições); aluno (só o contador de envios) | dono; aluno, exceto em rascunho e abertura | Critérios embutidos com `criteriaIds` e `criteriaMax` para validação sem laços. Limite de 10 critérios. |
@@ -40,6 +42,8 @@ O servidor responsável executa a apuração e a publicação no próprio navega
 | aberto → aberto (dispensa) | +1 em `waived`, atribuição pendente passa a dispensada na mesma requisição, justificativa com 5+ caracteres, sem avaliação enviada, auditoria `assignment.waive`. |
 | aberto → aberto (flexibilização) | Só `settings.requireAllEvaluations` muda, de verdadeiro para falso, com auditoria `cycle.relax` e justificativa com 5+ caracteres. |
 | aberto → em edição | Só o estado muda, com auditoria `cycle.edit`. As avaliações dos alunos passam a ser recusadas (exigem `open`). |
+| aberto → aberto (liberação por projeto) | Modo `manual`; `releasedProjects` muda só na entrada `lastRelease` (projeto existente), com `request.time` ao liberar, e auditoria `project.release` ou `project.unrelease` para esse projeto. Avaliações e votos exigem o projeto liberado. |
+| aberto → aberto (liberar todos) | Só `settings.projectRelease` muda, de `manual` para `all`, com auditoria `cycle.releaseAll`. |
 | aberto, encerrado ou publicado → mesmo estado (visibilidade) | Só `resultsVisibility`, `showRanking` e `showOtherComments` mudam em `settings`, com auditoria `cycle.visibility`. |
 | em edição → em edição ou abrindo | Configuração e projetos editáveis como no rascunho; com envios, `criteriaIds`, `criteriaMax` e `criteriaVersion` não mudam. |
 | abrindo → aberto (reabertura) | Se o ciclo já foi aberto (`openedAt`), os contadores preservam envios e dispensas válidos (`submitted + waived <= expected`), conferidos na apuração. Cancelar volta à edição sem apagar nada. |
@@ -94,9 +98,10 @@ O build do Vite usa `base: /avaliaif/` e `BrowserRouter` com endereços limpos. 
 
 | Endereço (após `/avaliaif`) | Página |
 | --- | --- |
-| `/servidor/turmas/:turma/{ciclos,alunos,dados}` | Turma, com a aba no último trecho |
+| `/servidor/turmas/:turma/{ciclos,alunos,pedidos,dados}` | Turma, com a aba no último trecho |
 | `/servidor/turmas/:turma/ciclos/:ciclo/{configuracao,projetos,participacao,avaliacoes,resultados,publicacao,relatorios,visao-do-aluno}` | Ciclo do servidor (`/previa` antigo leva a `visao-do-aluno?etapa=previa`) |
 | `/servidor/turmas/:turma/ciclos/:ciclo/tela-do-aluno` | Só a tela do aluno, sem cabeçalho, aberta num iframe com largura de celular pela Visão do aluno |
 | `/aluno/turmas/:turma/ciclos/:ciclo/resultados/{meu-projeto,todos}` | Resultados do aluno |
+| `/aluno/encontrar-turmas` | Diretório de turmas visíveis e pedidos de inclusão do aluno |
 
 A Visão do aluno usa ainda `etapa=avaliacao|publicado|previa`, `aba=todos`, `tela=celular` e, na prévia, `fonte`, `participacao`, `semente` e `visibilidade`. As telas do aluno (`components/student`) são as mesmas no site do aluno e na visão do servidor; só a navegação muda (endereços ou troca de tela dentro da moldura). Sem a aba, abre a padrão; aba desconhecida ou indisponível redireciona para ela. Filtros ficam na query string (`categoria`, `publico=turma|geral`, `projeto`, `situacao`, `origem`) e são substituídos sem criar histórico; trocar de aba cria. O aluno escolhido na Visão do aluno fica no `sessionStorage`, para o e-mail não ir à URL.

@@ -1,23 +1,35 @@
+import { Link } from 'react-router-dom'
+import { Search } from 'lucide-react'
 import { PHASE_LABELS, type ClassDoc, type CycleDoc, derivePhase } from '@avaliaif/shared'
 import type { Timestamp } from 'firebase/firestore'
 import { PageHeader } from '../layout/Shell.tsx'
-import { Badge, Card, Empty } from '../ui/index.tsx'
+import { Badge, Card, Empty, buttonClass } from '../ui/index.tsx'
 import { formatDateTime, phaseTone } from '../../utils/format.ts'
 import { StudentLink, type StudentNav } from './nav.tsx'
 
 interface StudentHomeViewProps {
   email: string
   classes: Array<{ turma: ClassDoc<Timestamp> & { id: string }; cycles: Array<CycleDoc<Timestamp> & { id: string }>; nav: (cycleId: string) => StudentNav }>
+  /** Endereço de "Encontrar turmas" (só no site do aluno; a visão do servidor não o mostra). */
+  findClassesTo?: string
 }
 
 /** "Minhas turmas" do aluno: turmas e ciclos visíveis a ele, com a fase de cada ciclo. */
-const StudentHomeView = ({ email, classes }: StudentHomeViewProps) => {
+const StudentHomeView = ({ email, classes, findClassesTo }: StudentHomeViewProps) => {
   const now = Date.now()
   return (
     <>
-      <PageHeader title="Minhas turmas" subtitle="Turmas em que você está matriculado pelo servidor responsável." />
+      <PageHeader
+        title="Minhas turmas"
+        subtitle="Turmas em que você está matriculado pelo servidor responsável."
+        actions={findClassesTo && <Link to={findClassesTo} className={buttonClass('secondary')}><Search className="size-4" aria-hidden />Encontrar turmas</Link>}
+      />
       {classes.length === 0 ? (
-        <Empty title="Nenhuma turma encontrada">Se você deveria participar de uma avaliação, peça ao servidor que inclua seu e-mail institucional ({email}) na turma.</Empty>
+        <Empty title="Nenhuma turma encontrada">
+          {findClassesTo
+            ? <>Procure sua turma em <Link className="font-semibold text-brand-700 underline" to={findClassesTo}>Encontrar turmas</Link> e peça para entrar, ou peça ao servidor que inclua seu e-mail institucional ({email}).</>
+            : <>Se você deveria participar de uma avaliação, peça ao servidor que inclua seu e-mail institucional ({email}) na turma.</>}
+        </Empty>
       ) : (
         <div className="space-y-6">
           {classes.map(({ turma, cycles, nav }) => (

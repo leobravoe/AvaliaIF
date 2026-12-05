@@ -1,6 +1,6 @@
 import { MAX_CRITERIA, MAX_PROJECT_MEMBERS, PROJECTS_PER_RULES_BATCH, WRITE_BATCH_LIMIT } from './constants.ts'
 import { normalizeEmail } from './emails.ts'
-import type { Criterion, CycleCounters, CycleSettings, CycleStatus, RubricBand } from './types.ts'
+import type { Criterion, CycleCounters, CycleSettings, CycleStatus, ProjectReleaseMode, RubricBand } from './types.ts'
 
 const ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/
 
@@ -268,8 +268,27 @@ const derivePhase = (status: CycleStatus, counters: CycleCounters, startAt: numb
   }
 }
 
+/** Modo de liberação das avaliações; ciclos anteriores à opção liberam tudo na abertura. */
+const projectReleaseMode = (settings: Pick<CycleSettings, 'projectRelease'>): ProjectReleaseMode =>
+  settings.projectRelease === 'manual' ? 'manual' : 'all'
+
+/**
+ * Se o projeto aceita avaliações: no modo `all`, sempre; no modo `manual`, só depois que o servidor
+ * o libera. É a mesma condição que as regras aplicam às avaliações e aos votos do público geral.
+ */
+const isProjectReleased = (
+  cycle: { settings: Pick<CycleSettings, 'projectRelease'>; releasedProjects?: Record<string, unknown> | null },
+  projectId: string,
+): boolean => projectReleaseMode(cycle.settings) === 'all' || Object.hasOwn(cycle.releasedProjects ?? {}, projectId)
+
+/** Id de projeto aceito pelas regras: minúsculas, números e hífen, sem "_" nem "@". */
+const isProjectId = (value: string): boolean => ID_PATTERN.test(value)
+
 export {
   slugify,
+  projectReleaseMode,
+  isProjectReleased,
+  isProjectId,
   assignmentIdFor,
   validateCycleConfig,
   criteriaIndex,

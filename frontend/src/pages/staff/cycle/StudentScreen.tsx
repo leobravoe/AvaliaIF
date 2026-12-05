@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import { LogOut } from 'lucide-react'
-import { STUDENT_VISIBLE_CYCLE_STATUSES, normalizeEmail, planOpening, resultsForStudent } from '@avaliaif/shared'
+import { STUDENT_VISIBLE_CYCLE_STATUSES, isProjectReleased, normalizeEmail, planOpening, resultsForStudent } from '@avaliaif/shared'
 import { db } from '../../../config/firebase.ts'
 import { useAsync } from '../../../hooks/useAsync.ts'
 import { getClass, getCycle, listAssignments, listEvaluations, listMembers, listProjects, loadPublishedResults } from '../../../services/operations.ts'
@@ -115,6 +115,7 @@ const StudentScreen = ({ context, email }: { context: ScreenContext; email: stri
         crumbs={[crumbTo(nav, 'Minhas turmas', { screen: 'home' }), crumbTo(nav, cycle.title, { screen: 'cycle' }), { label: project.title }]}
         allowDraft
         readOnly
+        released={isProjectReleased(cycle, project.id)}
         note={evaluation ? `Visão do servidor: respostas atuais do aluno (${evaluation.status === 'submitted' ? 'enviadas' : 'rascunho'}), sem edição.` : 'Visão do servidor: formulário sem edição. O aluno ainda não respondeu.'}
         save={async () => undefined}
         afterSubmit={() => undefined}

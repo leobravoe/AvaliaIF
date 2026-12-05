@@ -167,6 +167,16 @@ const ConfigTab = ({ context }: { context: CycleContext }) => {
             <Checkbox label="Permitir edição de avaliações enviadas" checked={form.settings.allowEvaluationEditing} onChange={(v) => setSettings('allowEvaluationEditing', v)} />
             <Checkbox label="Permitir autoavaliação" checked={form.settings.allowSelfEvaluation} onChange={(v) => setSettings('allowSelfEvaluation', v)} />
             <Checkbox label="Exigir todas as avaliações para encerrar" hint="Pendências só são resolvidas por envio ou dispensa justificada." checked={form.settings.requireAllEvaluations} onChange={(v) => setSettings('requireAllEvaluations', v)} />
+            <Field label="Liberação das avaliações" hint={form.settings.projectRelease === 'manual'
+              ? 'Os projetos começam bloqueados. Libere cada um na aba Projetos, logo depois da apresentação da equipe. Um botão libera todos de uma vez, se não der para acompanhar.'
+              : 'Os alunos podem avaliar todos os projetos assim que o ciclo abre.'}>
+              {(id, d) => (
+                <Select id={id} aria-describedby={d} value={form.settings.projectRelease === 'manual' ? 'manual' : 'all'} onChange={(e) => setSettings('projectRelease', e.target.value as NonNullable<CycleSettings['projectRelease']>)}>
+                  <option value="all">Todos os projetos na abertura</option>
+                  <option value="manual">Por projeto, conforme as apresentações</option>
+                </Select>
+              )}
+            </Field>
             <Checkbox label="Permitir que qualquer aluno @aluno.ifsc.edu.br avalie (público geral)" hint="Além dos alunos da turma, quem receber o link ou ler o QR Code pode votar. O voto é opcional, não gera pendências e os resultados podem ser filtrados por público." checked={form.settings.publicVoting === true} onChange={(v) => setSettings('publicVoting', v)} />
             <Checkbox label="Permitir comentários" checked={form.settings.allowComments} onChange={(v) => setSettings('allowComments', v)} />
             <Checkbox label="Exigir pontos positivos" disabled={!form.settings.allowComments} checked={form.settings.requirePositiveFeedback} onChange={(v) => setSettings('requirePositiveFeedback', v)} />
