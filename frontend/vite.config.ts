@@ -1,4 +1,5 @@
-import { copyFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import tailwindcss from '@tailwindcss/vite'
 import react from '@vitejs/plugin-react'
@@ -55,11 +56,29 @@ const contentSecurityPolicy = (env: Record<string, string>): Plugin => ({
   },
 })
 
+/**
+ * Versão exibida no rodapé: a do package.json e o commit curto do build. No CI vem de GITHUB_SHA;
+ * fora dele, do Git local; sem Git, fica "local".
+ */
+const appVersion = (JSON.parse(readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8')) as { version: string }).version
+const appCommit = (() => {
+  if (process.env.GITHUB_SHA) return process.env.GITHUB_SHA.slice(0, 7)
+  try {
+    return execFileSync('git', ['rev-parse', '--short=7', 'HEAD'], { cwd: import.meta.dirname, encoding: 'utf8' }).trim()
+  } catch {
+    return 'local'
+  }
+})()
+
 // GitHub Pages publica o site em https://<usuário>.github.io/avaliaif/.
 // VITE_BASE permite outro caminho (ex.: "/" num domínio próprio).
 export default defineConfig(({ command, mode }) => ({
   base: command === 'build' ? (process.env.VITE_BASE ?? '/avaliaif/') : '/',
   plugins: [react(), tailwindcss(), contentSecurityPolicy({ ...loadEnv(mode, import.meta.dirname), ...process.env } as Record<string, string>), spaFallback()],
+  define: {
+    __APP_VERSION__: JSON.stringify(appVersion),
+    __APP_COMMIT__: JSON.stringify(appCommit),
+  },
   build: {
     outDir: 'dist',
     sourcemap: false,
