@@ -298,3 +298,11 @@ Decisão do responsável: a issue de desempenho `DocumentCookie` que o script do
 ## 04/12/2026 — Rodapé discreto nas páginas com login
 
 O rodapé fica no `Shell`, com fundo branco, linha fina e texto pequeno em `slate-600`, alinhado à coluna do conteúdo. Motivo: o cabeçalho já carrega o verde da marca, e uma segunda faixa colorida competiria com páginas densas e com a barra fixa de envio da avaliação; `slate-500` ficaria abaixo do contraste AA no fundo cinza. Conteúdo só do que serve a quem usa: marca e IFSC, o resumo da política de guarda em modal (sem nova rota no Pages) e a versão com o commit, que ajuda no suporte porque o site atualiza sem aviso. Frases por perfil (anonimato para o aluno, exportações para o servidor) foram retiradas por decisão do responsável. Consequências: sem contato de suporte até haver um endereço oficial; o rodapé some na impressão (`no-print`), como o cabeçalho; mudanças na política de guarda precisam atualizar o modal em `Shell.tsx`.
+
+## 04/12/2026 — Node e Java em versões LTS ativas, versões novas só depois da espera
+
+Decisão do responsável: manter o sistema o mais atual possível, sem adotar o que não tem segurança comprovada. O CI e o Pages usam a linha LTS ativa do Node (26) e os emuladores a LTS mais recente do Java (25). Pacotes seguem a espera do Dependabot: 7 dias para versões novas e 30 para versões maiores; uma falha que só se corrige com versão maior de uma dependência transitiva entra por `overrides` (decisão de 01/12/2026) apenas quando essa versão já cumpriu a espera e a bateria completa passa. Motivo: versões recém-publicadas são a janela em que pacotes comprometidos ou com regressões costumam ser retirados, como mostram as dez versões do `tar` 8 em seis dias. Consequências:
+
+- **Troca de LTS:** quando uma nova linha do Node virar LTS ativa (em outubro), atualizar `node-version` nos dois workflows e `@types/node` juntos.
+- **`engines`:** continua `>=22.12.0`, o mínimo para rodar localmente; o README segue pedindo Java 21 ou superior.
+- **Máquina de quem desenvolve:** deve acompanhar as versões do CI; diferenças só aparecem no CI.

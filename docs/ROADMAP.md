@@ -356,6 +356,15 @@ Bateria: `test:unit` 62, typecheck, build e `auditar:console` (servidor 15 pági
 
 Próxima pendência: ajustar o texto do modal de privacidade quando houver norma do IFSC sobre a LGPD.
 
+## Atualização de dependências e ambiente (04/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| CI e Pages passam ao Node 26 (LTS ativo desde 28/10/2026) e os emuladores do CI ao Java 25 (LTS); `@types/node` 26.6.11 nos testes. `websocket-driver` 0.8.3 (correção de duas falhas altas, via `npm audit fix`). As dependências diretas já estavam na versão mais nova publicada há pelo menos 7 dias, a espera do Dependabot | `npm ci`, typecheck, `test:unit` (62), `test:rules` (64, com Java 25) e build locais; CI do PR. Datas de publicação conferidas no registro do npm |
+| Ficaram de fora, por falta de tempo de uso: `firebase-tools` 15.38.x, `lucide-react` > 1.84, `recharts` > 3.11.3, `vite` 8.4.1 e `@vitejs/plugin-react` 6.3.1 (todas com menos de 7 dias). As falhas restantes do `firebase-tools` (`tar`, `glob`, `minimatch`, `uuid`, `@opentelemetry/core`) só se resolvem com versões maiores que ele não aceita; o `tar` 8 saiu em 28/11/2026 e teve dez versões em seis dias | `npm audit`: 15 restantes, todas sob `firebase-tools`, fora do site publicado; `npm audit --omit=dev` sem vulnerabilidades |
+
+Próxima pendência: a partir de 11/12/2026, aceitar o PR semanal do Dependabot com `firebase-tools`, `vite` e os demais; conferir se alguma versão do `firebase-tools` passa a aceitar o `tar` 8.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
