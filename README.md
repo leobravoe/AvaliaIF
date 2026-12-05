@@ -16,7 +16,7 @@ Leia [AGENTS.md](AGENTS.md), [o estado do projeto](docs/ROADMAP.md) e [a arquite
 
 ## Preparar um clone
 
-Requisitos: Git, Node.js 22.12 ou superior e Java 21 ou superior, necessário para os emuladores. Na raiz do clone:
+Requisitos: Git, Node.js 22.12 ou superior com npm 11.20 ou superior (que respeita a lista de scripts de instalação do `package.json`) e Java 21 ou superior, necessário para os emuladores. Na raiz do clone:
 
 ```sh
 git config --local core.hooksPath .githooks

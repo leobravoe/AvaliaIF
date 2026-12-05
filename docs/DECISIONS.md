@@ -306,3 +306,11 @@ Decisão do responsável: manter o sistema o mais atual possível, sem adotar o 
 - **Troca de LTS:** quando uma nova linha do Node virar LTS ativa (em outubro), atualizar `node-version` nos dois workflows e `@types/node` juntos.
 - **`engines`:** continua `>=22.12.0`, o mínimo para rodar localmente; o README segue pedindo Java 21 ou superior.
 - **Máquina de quem desenvolve:** deve acompanhar as versões do CI; diferenças só aparecem no CI.
+
+## 04/12/2026 — Scripts de instalação de dependências negados por padrão
+
+O `package.json` da raiz lista em `allowScripts` os pacotes com scripts de instalação, e o `.npmrc` liga `strict-allow-scripts`. Os quatro atuais ficam negados: `core-js` (só propaganda), `protobufjs` (só aviso de versão), `@firebase/util` (configuração automática do App Hosting, que o projeto não usa) e `re2` (baixa ou compila um binário nativo para o emulador do Hosting, que cai na expressão regular comum sem ele). Motivo: no npm 11.20, scripts não revisados ainda rodam, só com aviso, e são o caminho usual de pacotes comprometidos para executar código na máquina e no CI. Consequências:
+
+- **Dependência nova com script:** o `npm ci` falha, local e no CI (inclusive nos PRs do Dependabot), até alguém ler o script e rodar `npm install-scripts deny <pacote>` ou, se ele for necessário, `npm install-scripts approve <pacote>` (entrada fixada na versão).
+- **npm 11.20 ou superior:** exigido em `engines`; versões anteriores ignoram a lista e rodam todos os scripts.
+- **Limpeza:** `npm install-scripts prune` retira entradas de pacotes que saíram da árvore.
