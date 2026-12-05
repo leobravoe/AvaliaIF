@@ -1,7 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { ChevronRight, LogOut, ShieldCheck } from 'lucide-react'
-import type { Role } from '@avaliaif/shared'
 import { useAuth } from '../../contexts/AuthContext.tsx'
 import { useEmulators } from '../../config/firebase.ts'
 import { Modal } from '../ui/index.tsx'
@@ -39,7 +38,7 @@ const Shell = ({ children }: { children: ReactNode }) => {
         {useEmulators && <p className="bg-amber-400 px-4 py-1 text-center text-xs font-semibold text-amber-950">Emuladores locais — dados fictícios</p>}
       </header>
       <main id="conteudo" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6">{children}</main>
-      <AppFooter role={role} />
+      <AppFooter />
     </div>
   )
 }
@@ -48,7 +47,7 @@ const Shell = ({ children }: { children: ReactNode }) => {
  * Rodapé das páginas com login. Discreto de propósito: o cabeçalho já carrega a cor da marca, e a
  * barra fixa de envio da página de avaliação não pode disputar atenção com ele.
  */
-const AppFooter = ({ role }: { role: Role | null }) => {
+const AppFooter = () => {
   const [privacyOpen, setPrivacyOpen] = useState(false)
   return (
     <footer className="no-print border-t border-slate-200 bg-white text-xs text-slate-600" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
@@ -59,8 +58,7 @@ const AppFooter = ({ role }: { role: Role | null }) => {
             <span className="font-semibold text-ink">AvaliaIF</span> · Avaliação de projetos acadêmicos entre pares · IFSC
           </p>
         </div>
-        <div className="flex flex-col items-center gap-1 sm:items-end">
-          {role === 'student' && <p>Suas avaliações não identificam você para os colegas.</p>}
+        <div className="flex flex-col items-center sm:items-end">
           <p className="flex flex-wrap items-center justify-center gap-x-2">
             <button type="button" onClick={() => setPrivacyOpen(true)} className="inline-flex items-center gap-1 rounded font-medium text-brand-700 hover:underline">
               <ShieldCheck className="size-3.5" aria-hidden /> Privacidade e dados
