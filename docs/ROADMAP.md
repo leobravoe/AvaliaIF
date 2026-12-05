@@ -384,6 +384,14 @@ Bateria: `test:unit` 63, `test:rules` 82, typecheck, build e `auditar:console` (
 
 Próxima pendência: rodar o `/pentest` sobre `classDirectory` e `joinRequests`, a primeira coleção que um aluno grava fora das turmas em que está.
 
+## Nona rodada de pentest (04/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| [Rodada de 04/12/2026](SEGURANCA.md#rodada-de-04122026) sobre o diretório de turmas, os pedidos de inclusão e a liberação por projeto: nenhum achado. 64 sondas negadas ou aceitas como previsto, inclusive `count()` e consultas de grupo, autoaprovação, auditoria forjada e aceite de 240 pedidos de uma vez (sem estourar o limite de acessos das regras) | Teste novo de aceite de 30 pedidos num lote e asserções de contagem e consulta de grupo; `test:unit` 63, `test:rules` 83, typecheck e build verdes; `npm audit --omit=dev`, assinaturas e `zizmor` sem achados |
+
+Próxima pendência: conferir pelo Chrome os consoles do Firebase e do Google Cloud, que ficaram de fora desta rodada, e dispensar o alerta do Dependabot do `glob` no `firebase-tools`.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |

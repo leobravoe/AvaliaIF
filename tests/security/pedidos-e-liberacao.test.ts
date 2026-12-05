@@ -4,6 +4,7 @@ import {
   collectionGroup,
   deleteField,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   increment,
@@ -393,6 +394,10 @@ describe('pedidos de inclusão', () => {
     await assertFails(getDocs(collectionGroup(a.db, 'joinRequests')))
     await assertFails(getDocs(query(collectionGroup(a.db, 'joinRequests'), where('email', '==', b.email))))
     expect((await listMyJoinRequests(a.db, a)).map((item) => item.email)).toEqual([a.email])
+    // Contagens e consulta de grupo seguem as mesmas regras (nona rodada de pentest).
+    await assertFails(getCountFromServer(collection(a.db, 'classes', classId, 'joinRequests')))
+    await assertFails(getCountFromServer(query(collectionGroup(a.db, 'joinRequests'), where('email', '==', b.email))))
+    await assertFails(getDocs(query(collectionGroup(staff.db, 'joinRequests'), where('classId', '==', classId))))
   })
 
   it('cancelar e pedir de novo; recusado, só o servidor reconsidera; aceito e removido, pode pedir de novo', async () => {
@@ -426,5 +431,15 @@ describe('pedidos de inclusão', () => {
     await approveJoinRequests(staff.db, staff, classId, [former.email])
     const member = await getDoc(doc(staff.db, 'classes', classId, 'members', former.email))
     expect(member.data()).toMatchObject({ status: 'active', name: 'Aluno 5', studentNumber: '1004' })
+  })
+
+  // Cada aceite lê a matrícula com getAfter(); o lote precisa passar do limite de 20 acessos das
+  // regras (SEG-04) sem ser recusado. Nona rodada de pentest: 240 pedidos aceitos nos emuladores.
+  it('aceitar 30 pedidos de uma vez cabe num lote só', async () => {
+    const classId = await listedClass()
+    const visitors = Array.from({ length: 30 }, (_, i) => outsider(100 + i))
+    for (const [i, visitor] of visitors.entries()) await requestToJoin(visitor.db, visitor, classId, { name: `Visitante ${100 + i}`, message: '' })
+    expect(await approveJoinRequests(staff.db, staff, classId, visitors.map((visitor) => visitor.email))).toHaveLength(30)
+    expect(await countPendingJoinRequests(staff.db, classId)).toBe(0)
   })
 })
