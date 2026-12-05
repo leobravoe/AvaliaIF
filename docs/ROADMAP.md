@@ -345,6 +345,17 @@ Conferido depois da publicação, num Chrome via Playwright: páginas públicas 
 
 Próxima pendência: rodar `npm run auditar:console` a cada mudança no front-end e conferir à mão os botões que gravam, que a varredura pula.
 
+## Rodapé nas páginas com login (04/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| Rodapé no `Shell` (todas as páginas com login; a "Tela do aluno" em iframe fica sem): marca, "Avaliação de projetos acadêmicos entre pares · IFSC", "Privacidade e dados" e versão com commit curto (`__APP_VERSION__`/`__APP_COMMIT__` no `vite.config.ts`) | No navegador, como servidor e aluno, em 375 px e no computador: fixo no fim da tela em página curta, empilhado no celular, abaixo da barra de envio da avaliação, `no-print` |
+| Modal "Privacidade e dados" com o resumo da política de guarda | Aberto e fechado no navegador; sem campos de formulário |
+
+Bateria: `test:unit` 62, typecheck, build e `auditar:console` (servidor 15 páginas, aluno 7, aluno de fora 2) sem achados.
+
+Próxima pendência: ajustar o texto do modal de privacidade quando houver norma do IFSC sobre a LGPD.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
