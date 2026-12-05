@@ -18,6 +18,7 @@ const StudentHome = () => {
   return (
     <StudentHomeView
       email={actor.email}
+      findClassesTo="/aluno/encontrar-turmas"
       classes={(data.data ?? []).map(({ turma, cycles }) => ({ turma, cycles, nav: (cycleId: string) => studentRoutes(turma.id, cycleId) }))}
     />
   )

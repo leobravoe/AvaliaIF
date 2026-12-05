@@ -14,6 +14,7 @@ type CycleStatus = 'draft' | 'opening' | 'open' | 'editing' | 'closed' | 'publis
 /** private: só a equipe; comparative: + média da turma; shared: + médias dos projetos; open: resultados completos de todos à turma. */
 type ResultsVisibility = 'private' | 'comparative' | 'shared' | 'open'
 type ClassStatus = 'active' | 'archived'
+type ProjectReleaseMode = 'all' | 'manual'
 
 interface UserProfile<T = TimestampLike> {
   email: string
@@ -50,6 +51,40 @@ interface MemberDoc<T = TimestampLike> {
   status: 'active' | 'removed'
   addedAt: T
   updatedAt: T
+}
+
+/**
+ * Entrada do diretório de turmas (`classDirectory/{classId}`): cópia mínima da turma, lida por
+ * qualquer aluno IFSC para encontrar a turma e pedir inclusão. Existe só enquanto o servidor deixa
+ * a turma visível. Não tem e-mail de aluno; `ownerEmail` é o do servidor responsável.
+ */
+interface ClassDirectoryDoc<T = TimestampLike> {
+  name: string
+  subject: string
+  course: string
+  campus: string
+  year: number
+  semester: string
+  color: string
+  ownerEmail: string
+  updatedAt: T
+}
+
+type JoinRequestStatus = 'pending' | 'approved' | 'rejected' | 'cancelled'
+
+/** Pedido de inclusão (`classes/{c}/joinRequests/{email}`), lido só pelo aluno e pela turma. */
+interface JoinRequestDoc<T = TimestampLike> {
+  classId: string
+  email: string
+  /** Nome da conta Google do aluno, conferido pelas regras com o token. */
+  name: string
+  message: string
+  status: JoinRequestStatus
+  createdAt: T
+  updatedAt: T
+  decidedBy: string | null
+  decidedByEmail: string | null
+  decidedAt: T | null
 }
 
 interface Criterion {
@@ -93,6 +128,11 @@ interface CycleSettings {
   publicVoting?: boolean
   /** Modo "aberto à turma": divulga também os comentários recebidos pelos outros projetos. Ausente = verdadeiro. */
   showOtherComments?: boolean
+  /**
+   * Liberação das avaliações: `all` libera todos os projetos na abertura; `manual` libera cada
+   * projeto quando o servidor indicar (depois da apresentação). Ausente = `all`.
+   */
+  projectRelease?: ProjectReleaseMode
 }
 
 interface CycleCounters {
@@ -122,6 +162,10 @@ interface CycleDoc<T = TimestampLike> {
   /** Id da auditoria da última dispensa (restrita ao servidor), não o da atribuição (SEG-01). */
   lastWaiver: string | null
   lastAuditId: string | null
+  /** Projetos liberados para avaliação no modo `manual`, com o momento da liberação. Ausente = nenhum. */
+  releasedProjects?: Record<string, T>
+  /** Projeto da última liberação ou recolhimento (id opaco, sem e-mail). */
+  lastRelease?: string | null
   openedAt: T | null
   closedAt: T | null
   publishedAt: T | null
@@ -407,9 +451,13 @@ export type {
   CycleStatus,
   ResultsVisibility,
   ClassStatus,
+  ProjectReleaseMode,
   UserProfile,
   ClassDoc,
   MemberDoc,
+  ClassDirectoryDoc,
+  JoinRequestStatus,
+  JoinRequestDoc,
   Criterion,
   RubricBand,
   AcademicComposition,

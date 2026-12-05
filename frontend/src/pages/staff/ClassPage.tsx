@@ -31,6 +31,9 @@ import {
   duplicateCycle,
   getClass,
   importMembers,
+  countPendingJoinRequests,
+  isClassListed,
+  setClassListed,
   listCycles,
   listMembers,
   listOwnClasses,
@@ -43,6 +46,7 @@ import {
 import { PageHeader } from '../../components/layout/Shell.tsx'
 import { Alert, Badge, Button, Card, Checkbox, ColorDot, Empty, Field, Input, Modal, Select, Spinner, Tabs, Textarea } from '../../components/ui/index.tsx'
 import { ClassForm } from './ClassForm.tsx'
+import { JoinRequestsTab } from './JoinRequestsTab.tsx'
 import { phaseTone, toLocalInput, fromLocalInput, formatDateTime } from '../../utils/format.ts'
 import { CLASS_TABS, classPath, useRouteTab } from '../../utils/routes.ts'
 import { HelpVideo } from '../../components/ui/HelpVideo.tsx'
@@ -322,6 +326,34 @@ const CyclesTab = ({ classId, classActive }: { classId: string; classActive: boo
   )
 }
 
+/** Turma visível no diretório "Encontrar turmas": qualquer aluno IFSC vê os dados básicos e pede inclusão. */
+const ListingCard = ({ classId, active, onChange }: { classId: string; active: boolean; onChange: () => void }) => {
+  const listed = useAsync(() => isClassListed(db, classId), [classId])
+  const action = useAction()
+  return (
+    <Card title="Pedidos de inclusão">
+      <p className="mb-3 text-sm text-slate-600">
+        Visível, a turma aparece em "Encontrar turmas" para qualquer aluno @aluno.ifsc.edu.br, com nome, disciplina, curso, câmpus, período e o e-mail do responsável. Os alunos pedem para entrar e você aceita ou recusa na aba Pedidos. A lista de alunos continua visível só para os servidores da turma.
+      </p>
+      {listed.loading && listed.data === undefined ? <Spinner /> : (
+        <Checkbox
+          label="Visível para os alunos pedirem inclusão"
+          hint={active ? undefined : 'Turmas arquivadas não aparecem para os alunos.'}
+          disabled={!active || action.busy !== null}
+          checked={listed.data === true}
+          onChange={(value) => void action.run('listing', async () => {
+            await setClassListed(db, classId, value)
+            await listed.reload()
+            onChange()
+          }, value ? 'A turma aparece para os alunos em "Encontrar turmas".' : 'A turma não aparece mais para os alunos. Os pedidos já feitos continuam na aba Pedidos.')}
+        />
+      )}
+      {(action.error || listed.error) && <div className="mt-3"><Alert tone="danger">{action.error ?? listed.error}</Alert></div>}
+      {action.notice && <div className="mt-3"><Alert tone="success">{action.notice}</Alert></div>}
+    </Card>
+  )
+}
+
 const EditorsCard = ({ classId, ownerEmail, editors, isOwner, onChange }: { classId: string; ownerEmail: string; editors: string[]; isOwner: boolean; onChange: () => Promise<void> }) => {
   const actor = useActor()
   const action = useAction()
@@ -398,6 +430,7 @@ const ClassPage = () => {
   const { tab, invalid, pathOf, select } = useRouteTab(CLASS_TABS, 'cycles', classPath(classId))
   const [dupOpen, setDupOpen] = useState(false)
   const [dupForm, setDupForm] = useState({ name: '', copyMembers: true })
+  const pendingRequests = useAsync(() => countPendingJoinRequests(db, classId), [classId])
 
   if (invalid) return <Navigate to={pathOf('cycles')} replace />
   if (turma.loading && !turma.data) return <Spinner />
@@ -411,10 +444,16 @@ const ClassPage = () => {
         title={hasClassColor(data.color) ? <span className="flex items-center gap-3"><ColorDot hex={classColor(data.color).hex} className="size-4" />{data.name}</span> : data.name}
         subtitle={<>{[data.subject, data.course, data.campus].filter(Boolean).join(' · ')} {data.year}{data.semester ? `/${data.semester}` : ''} {data.status === 'archived' && <Badge>Arquivada</Badge>}</>}
       />
-      <Tabs items={[{ id: 'cycles', label: 'Ciclos de avaliação' }, { id: 'members', label: 'Alunos' }, { id: 'settings', label: 'Dados da turma' }]} active={tab} onChange={(id) => select(id as keyof typeof CLASS_TABS)} />
+      <Tabs items={[
+        { id: 'cycles', label: 'Ciclos de avaliação' },
+        { id: 'members', label: 'Alunos' },
+        { id: 'requests', label: pendingRequests.data ? `Pedidos (${pendingRequests.data})` : 'Pedidos' },
+        { id: 'settings', label: 'Dados da turma' },
+      ]} active={tab} onChange={(id) => select(id as keyof typeof CLASS_TABS)} />
       <div className="mt-6">
         {tab === 'cycles' && <CyclesTab classId={classId} classActive={data.status === 'active'} />}
         {tab === 'members' && <MembersTab classId={classId} />}
+        {tab === 'requests' && <JoinRequestsTab classId={classId} onChange={() => void pendingRequests.reload()} />}
         {tab === 'settings' && (
           <div className="grid gap-6 lg:grid-cols-[2fr_1fr]">
             <Card title="Editar turma">
@@ -430,10 +469,11 @@ const ClassPage = () => {
                 <p className="mb-3 text-sm text-slate-600">Cria outra turma com a mesma estrutura, opcionalmente com os alunos ativos.</p>
                 <Button variant="secondary" onClick={() => { setDupForm({ name: `${data.name} (cópia)`, copyMembers: true }); setDupOpen(true) }}>Duplicar turma</Button>
               </Card>
+              <ListingCard key={data.status} classId={classId} active={data.status === 'active'} onChange={() => void pendingRequests.reload()} />
               <EditorsCard classId={classId} ownerEmail={data.ownerEmail} editors={data.editorEmails ?? []} isOwner={data.ownerUid === actor.uid} onChange={turma.reload} />
               {data.ownerUid === actor.uid && (
                 <Card title="Arquivar">
-                  <p className="mb-3 text-sm text-slate-600">Turmas arquivadas não aceitam novos ciclos nem avaliações. Resultados publicados continuam disponíveis.</p>
+                  <p className="mb-3 text-sm text-slate-600">Turmas arquivadas não aceitam novos ciclos nem avaliações e deixam de aparecer para os alunos pedirem inclusão. Resultados publicados continuam disponíveis.</p>
                   <Button variant={data.status === 'active' ? 'danger' : 'secondary'} busy={action.busy === 'archive'} onClick={() => void action.run('archive', async () => {
                     await updateClass(db, classId, { ...data, status: data.status === 'active' ? 'archived' : 'active' })
                     await turma.reload()

@@ -20,7 +20,7 @@ const BASE_PATH = new URL(BASE).pathname.replace(/\/$/, '')
 const ACCOUNTS = ['prof@ifsc.edu.br', 'aluno01@aluno.ifsc.edu.br', 'fora01@aluno.ifsc.edu.br']
 const MAX_PAGES = Number(process.env.AUDIT_MAX_PAGES ?? 40)
 // Botões que gravam ou saem: ficam de fora para a varredura não mudar os dados nem a sessão.
-const SKIP = /sair|excluir|remover|apagar|arquivar|publicar|encerrar|abrir|revogar|deixar|enviar|salvar|confirmar|importar|dispensar|imprimir|baixar|exportar|duplicar|criar|registrar|reabrir|voltar a editar|limpar|cobrar|sortear/i
+const SKIP = /sair|excluir|remover|apagar|arquivar|publicar|encerrar|abrir|revogar|deixar|enviar|salvar|confirmar|importar|dispensar|imprimir|baixar|exportar|duplicar|criar|registrar|reabrir|voltar a editar|limpar|cobrar|sortear|liberar|bloquear|aceitar|recusar|cancelar pedido/i
 // Mensagens do ambiente de desenvolvimento, que não existem no site publicado.
 const DEV_NOISE = /\[vite\]|React DevTools|Download the React DevTools/
 

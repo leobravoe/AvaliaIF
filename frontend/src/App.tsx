@@ -14,6 +14,7 @@ const StudentHome = lazy(() => import('./pages/student/StudentHome.tsx'))
 const StudentCyclePage = lazy(() => import('./pages/student/StudentCyclePage.tsx'))
 const EvaluatePage = lazy(() => import('./pages/student/EvaluatePage.tsx'))
 const StudentResultsPage = lazy(() => import('./pages/student/StudentResultsPage.tsx'))
+const FindClassesPage = lazy(() => import('./pages/student/FindClassesPage.tsx'))
 const PublicCyclePage = lazy(() => import('./pages/student/PublicCyclePage.tsx'))
 const PublicEvaluatePage = lazy(() => import('./pages/student/EvaluatePage.tsx').then((module) => ({ default: module.PublicEvaluatePage })))
 
@@ -46,6 +47,7 @@ const App = () => (
     <Route path="/servidor/turmas/:classId/ciclos/:cycleId/tela-do-aluno" element={<RequireRole role="staff" bare><StudentScreenPage /></RequireRole>} />
     <Route path="/servidor/turmas/:classId/ciclos/:cycleId/:tab?" element={<RequireRole role="staff"><StaffCyclePage /></RequireRole>} />
     <Route path="/aluno" element={<RequireRole role="student"><StudentHome /></RequireRole>} />
+    <Route path="/aluno/encontrar-turmas" element={<RequireRole role="student"><FindClassesPage /></RequireRole>} />
     <Route path="/aluno/turmas/:classId/ciclos/:cycleId" element={<RequireRole role="student"><StudentCyclePage /></RequireRole>} />
     <Route path="/aluno/turmas/:classId/ciclos/:cycleId/avaliar/:projectId" element={<RequireRole role="student"><EvaluatePage /></RequireRole>} />
     <Route path="/aluno/turmas/:classId/ciclos/:cycleId/resultados/:tab?" element={<RequireRole role="student"><StudentResultsPage /></RequireRole>} />

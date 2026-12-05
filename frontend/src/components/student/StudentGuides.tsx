@@ -39,7 +39,7 @@ const feedbackRule = (settings: Cycle['settings']) => {
 const EvaluationGuide = ({ cycle }: { cycle: Cycle }) => {
   const { settings } = cycle
   const steps: ReactNode[] = [
-    <>Na lista de projetos abaixo, clique em <strong>Avaliar</strong>.{settings.allowSelfEvaluation ? '' : ' O seu próprio projeto não precisa ser avaliado.'}</>,
+    <>Na lista de projetos abaixo, clique em <strong>Avaliar</strong>.{settings.allowSelfEvaluation ? '' : ' O seu próprio projeto não precisa ser avaliado.'}{settings.projectRelease === 'manual' ? <> Cada projeto fica como <strong>Aguardando apresentação</strong> até a equipe apresentar e o servidor liberar a avaliação.</> : null}</>,
     <>Em cada critério, leia a descrição e dê a nota: toque no trilho, arraste o marcador, use <strong>−</strong> e <strong>+</strong> ou digite o número. O peso do critério aparece abaixo do nome.</>,
   ]
   if (settings.allowComments) {

@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { ChevronDown, ExternalLink } from 'lucide-react'
 import type { Timestamp } from 'firebase/firestore'
-import { type CycleDoc, type Feedback, type Scores, MAX_FEEDBACK_LENGTH, assignmentIdFor, formatScore, weightedScore, withDefaultDescriptions, projectCategory } from '@avaliaif/shared'
+import { type CycleDoc, type Feedback, type Scores, MAX_FEEDBACK_LENGTH, assignmentIdFor, formatScore, isProjectReleased, weightedScore, withDefaultDescriptions, projectCategory } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useActor } from '../../contexts/AuthContext.tsx'
 import { useAction, useAsync } from '../../hooks/useAsync.ts'
+import { useLiveCycle } from '../../hooks/useLiveCycle.ts'
 import { loadPublicCycle, publicEvaluationId, saveEvaluation, savePublicEvaluation } from '../../services/operations.ts'
 import { type Crumb, PageHeader } from '../../components/layout/Shell.tsx'
 import { Alert, Badge, Button, Card, Field, Spinner, Textarea, cx } from '../../components/ui/index.tsx'
@@ -76,10 +77,14 @@ interface EvaluationScreenProps {
   reload: () => Promise<void>
   /** Visão do servidor: mostra as respostas do aluno sem permitir editar nem guardar nada no navegador. */
   readOnly?: boolean
+  /** Projeto liberado para avaliação (liberação por projeto); falso bloqueia o formulário. */
+  released?: boolean
+  /** A atualização automática da liberação falhou. */
+  liveError?: boolean
 }
 
 /** Formulário de avaliação comum à turma (atribuições) e ao público geral (votos opcionais). */
-const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allowDraft, note, save, afterSubmit, reload, readOnly = false }: EvaluationScreenProps) => {
+const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allowDraft, note, save, afterSubmit, reload, readOnly = false, released = true, liveError = false }: EvaluationScreenProps) => {
   const action = useAction()
   const [form, setForm] = useState<LocalDraft | null>(null)
   const [dirty, setDirty] = useState(false)
@@ -144,7 +149,7 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
   const now = Date.now()
   const windowOpen = cycle.status === 'open' && now >= cycle.startAt.toMillis() && now < cycle.endAt.toMillis()
   const submitted = evaluation?.status === 'submitted'
-  const editable = !readOnly && windowOpen && (!submitted || cycle.settings.allowEvaluationEditing)
+  const editable = !readOnly && windowOpen && released && (!submitted || cycle.settings.allowEvaluationEditing)
   const answered = cycle.criteria.filter((criterion) => criterion.id in parsed.scores).length
   const complete = answered === cycle.criteria.length
   const hasErrors = Object.keys(parsed.errors).length > 0
@@ -189,7 +194,8 @@ const EvaluationScreen = ({ storageId, cycle, project, evaluation, crumbs, allow
       />
       {note && <div className="mb-6"><Alert tone="info">{note}</Alert></div>}
       {!windowOpen && <div className="mb-6"><Alert tone="info">{cycle.status === 'editing' ? 'As avaliações estão pausadas enquanto o servidor ajusta o ciclo. O que você salvou está preservado; volte quando ele reabrir.' : cycle.status === 'open' && now < cycle.startAt.toMillis() ? `As avaliações abrem em ${formatDateTime(cycle.startAt)}.` : 'O período de avaliação está fechado. Você pode apenas consultar sua resposta.'}</Alert></div>}
-      {windowOpen && submitted && !cycle.settings.allowEvaluationEditing && <div className="mb-6"><Alert tone="info">Este ciclo não permite editar avaliações enviadas.</Alert></div>}
+      {windowOpen && !released && <div className="mb-6"><Alert tone="pending" title="Aguardando a apresentação">Este projeto ainda não foi liberado para avaliação. Assista à apresentação da equipe: o servidor libera a avaliação logo depois. {readOnly ? '' : liveError ? 'Atualize a página depois da liberação.' : 'O formulário é liberado aqui sozinho, sem recarregar a página.'}</Alert></div>}
+      {windowOpen && released && submitted && !cycle.settings.allowEvaluationEditing && <div className="mb-6"><Alert tone="info">Este ciclo não permite editar avaliações enviadas.</Alert></div>}
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         {/* No celular o projeto fica recolhido para os critérios aparecerem antes; no desktop, fixo ao lado. */}
         <aside className="min-w-0 lg:sticky lg:top-4 lg:self-start">
@@ -273,11 +279,11 @@ const EvaluatePage = () => {
   const actor = useActor()
   const navigate = useNavigate()
   const data = useStudentCycle(classId, cycleId)
+  const { cycle, liveError } = useLiveCycle(classId, cycleId, data.data?.cycle)
   const assignmentId = assignmentIdFor(projectId, actor.email)
 
   if (data.loading && !data.data) return <Spinner />
-  if (data.error || !data.data) return <Alert tone="danger">{data.error ?? 'Ciclo não encontrado.'}</Alert>
-  const { cycle } = data.data
+  if (data.error || !data.data || !cycle) return <Alert tone="danger">{data.error ?? 'Ciclo não encontrado.'}</Alert>
   const assignment = data.data.assignments.find((item) => item.id === assignmentId)
   const evaluation = data.data.evaluations.find((item) => item.id === assignmentId)
   const project = data.data.projects.find((item) => item.id === projectId)
@@ -292,6 +298,8 @@ const EvaluatePage = () => {
       evaluation={evaluation}
       crumbs={[{ label: 'Minhas turmas', to: '/aluno' }, { label: cycle.title, to: `/aluno/turmas/${classId}/ciclos/${cycleId}` }, { label: project.title }]}
       allowDraft
+      released={isProjectReleased(cycle, projectId)}
+      liveError={liveError}
       save={(input) => saveEvaluation(db, actor, classId, cycleId, assignmentId, input)}
       afterSubmit={() => navigate(`/aluno/turmas/${classId}/ciclos/${cycleId}`)}
       reload={data.reload}
@@ -305,12 +313,13 @@ const PublicEvaluatePage = () => {
   const actor = useActor()
   const navigate = useNavigate()
   const data = useAsync(() => loadPublicCycle(db, actor, classId, cycleId), [classId, cycleId, actor.email])
+  const { cycle, liveError } = useLiveCycle(classId, cycleId, data.data && !data.data.member ? data.data.cycle : undefined)
   const backTo = `/aluno/publico/${classId}/${cycleId}`
 
   if (data.loading && !data.data) return <Spinner />
   if (data.error || !data.data) return <Alert tone="danger" title="Ciclo indisponível">{data.error ?? 'Ciclo não encontrado.'} Este link só funciona quando o servidor libera a votação para o público geral.</Alert>
   if (data.data.member) return <Navigate to={`/aluno/turmas/${classId}/ciclos/${cycleId}/avaliar/${projectId}`} replace />
-  const { cycle } = data.data
+  if (!cycle) return <Spinner />
   const project = data.data.projects.find((item) => item.id === projectId)
   const id = publicEvaluationId(projectId, actor.email)
   const evaluation = data.data.evaluations.find((item) => item.id === id)
@@ -323,6 +332,8 @@ const PublicEvaluatePage = () => {
       evaluation={evaluation}
       crumbs={[{ label: cycle.title, to: backTo }, { label: project.title }]}
       allowDraft={false}
+      released={isProjectReleased(cycle, projectId)}
+      liveError={liveError}
       note="Você está avaliando como público geral. Seu voto é opcional e anônimo para a equipe. Integrantes do projeto não podem votar nele."
       save={(input) => savePublicEvaluation(db, actor, classId, cycleId, projectId, input)}
       afterSubmit={() => navigate(backTo)}

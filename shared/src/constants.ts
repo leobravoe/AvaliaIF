@@ -23,6 +23,8 @@ const PROJECTS_PER_RULES_BATCH = 4
 const MIN_WAIVER_REASON = 5
 /** Limite de co-servidores por turma; as regras validam até este número sem laços. */
 const MAX_CLASS_EDITORS = 10
+/** Mensagem opcional do aluno no pedido de inclusão em uma turma. */
+const MAX_JOIN_MESSAGE_LENGTH = 300
 
 /**
  * Cores das turmas, no estilo das cores de eventos do Google Agenda. O banco guarda só o `id`,
@@ -98,6 +100,7 @@ const DEFAULT_SETTINGS: CycleSettings = {
   academicComposition: { enabled: false, peerWeight: 0.4, publishToStudents: false },
   publicVoting: false,
   showOtherComments: true,
+  projectRelease: 'all',
 }
 
 /** Orientação exibida ao aluno em cada critério padrão (campo "Descrição para o aluno"). */
@@ -158,6 +161,7 @@ export {
   PROJECTS_PER_RULES_BATCH,
   MIN_WAIVER_REASON,
   MAX_CLASS_EDITORS,
+  MAX_JOIN_MESSAGE_LENGTH,
   CLASS_COLORS,
   DEFAULT_CLASS_COLOR,
   isClassColorId,

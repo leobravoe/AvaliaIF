@@ -23,7 +23,7 @@
 | CSV, Excel e PDF, QR Code, modelos, duplicação de ciclos, moderação | Entregues |
 | Composição da nota acadêmica | Entregue (opcional por ciclo) |
 | Notificações no sistema | Adiada: exigiria leituras extras por visita; reavaliar com a cota medida |
-| Inclusão tardia de aluno em ciclo aberto | Adiada: hoje se resolve com dispensa ou novo ciclo |
+| Inclusão tardia de aluno em ciclo aberto | Resolvida pela pausa e reabertura do ciclo; o aceite de pedido de inclusão avisa quando há ciclo aberto (04/12/2026) |
 | Compartilhamento de turmas entre servidores | Entregue em 01/12/2026: co-servidores por e-mail, sem gerenciar a lista nem arquivar |
 | E-mail, bancas, SIGAA, entre turmas, certificados, IA | Futuras, conforme a proposta |
 
@@ -372,6 +372,17 @@ Próxima pendência: a partir de 11/12/2026, aceitar o PR semanal do Dependabot 
 | `allowScripts` no `package.json` nega os scripts de instalação de `core-js`, `protobufjs`, `re2` e `@firebase/util`; `.npmrc` com `strict-allow-scripts=true`; `engines` exige npm 11.20. Ferramentas locais atualizadas pelo winget (Node 26.13.1, JDK 25.0.5.1 como `JAVA_HOME`, Git 2.56.1, GitHub CLI 2.106.0, FFmpeg 9.1, Python 3.13.17 e 3.14.10), respeitando a espera de 7 dias | Antes: `npm ci` com npm 11.20 ainda rodava o script do `re2` (binário baixado de novo). Depois: `npm install-scripts ls` sem pendências, binário ausente, typecheck, `test:unit` (62), `test:rules` (64) e build verdes; CI do PR |
 
 Próxima pendência: revisar cada pacote com script que o `npm ci` acusar nos PRs do Dependabot.
+
+## Pedidos de inclusão e liberação por projeto (04/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| **Liberação por projeto:** opção "Liberação das avaliações" no ciclo (todos na abertura, padrão, ou por projeto). No modo por projeto, a aba Projetos tem o painel de liberação (Liberar, Bloquear, Liberar todos), com auditoria `project.release`, `project.unrelease` e `cycle.releaseAll`. O aluno e o público geral veem "Aguardando apresentação", e a tela se atualiza sozinha (um ouvinte só no documento do ciclo, só nesse modo) | 9 testes de regras: avaliação, rascunho e voto recusados antes da liberação, inclusive montados à mão; aluno e outro servidor não liberam; liberação sem auditoria, com dois projetos, de projeto inexistente, com horário forjado ou auditoria trocada recusada; bloquear preserva envios e rascunhos; "Liberar todos" de mão única; ciclo sem `@`; ciclos antigos liberam tudo. No navegador: liberação no emulador aparece na tela do aluno sem recarregar; formulário bloqueado no projeto não liberado |
+| **Diretório e pedidos de inclusão:** "Pedidos de inclusão" em Dados da turma deixa a turma em `classDirectory` (cópia conferida campo a campo, sem e-mail de aluno). O aluno procura em "Encontrar turmas" (`/aluno/encontrar-turmas`), pede com mensagem opcional e cancela; o servidor aceita (matrícula criada ou reativada na mesma escrita) ou recusa, um a um ou em lote, na aba Pedidos; "Minhas turmas" mostra os pedidos pendentes de cada turma | 9 testes de regras: pedido em nome de outro, com nome diferente do token, campos extras, já decidido, turma fora do diretório ou arquivada, membro ativo e servidor recusados; aluno não aceita o próprio pedido nem lê o dos outros; outro servidor não lê nem decide; aceite sem matrícula recusado; recusado não volta a pendente pelo aluno; aceito e removido pode pedir de novo; co-servidor decide. No navegador: pedido de fora01, aceite pelo servidor e aviso do ciclo aberto |
+
+Bateria: `test:unit` 63, `test:rules` 82, typecheck, build e `auditar:console` (servidor 25 páginas, aluno 11, aluno de fora 5) sem achados. O seed traz a turma visível, dois pedidos pendentes e o ciclo "Feira de projetos" com liberação por projeto.
+
+Próxima pendência: rodar o `/pentest` sobre `classDirectory` e `joinRequests`, a primeira coleção que um aluno grava fora das turmas em que está.
 
 ## Etapa 11 — implantação
 

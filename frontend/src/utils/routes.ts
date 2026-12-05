@@ -2,7 +2,7 @@ import { useLocation, useNavigate, useParams, useSearchParams } from 'react-rout
 import type { EvaluationAudience } from '@avaliaif/shared'
 
 /** Abas com endereço próprio: id interno → trecho da URL. */
-const CLASS_TABS = { cycles: 'ciclos', members: 'alunos', settings: 'dados' } as const
+const CLASS_TABS = { cycles: 'ciclos', members: 'alunos', requests: 'pedidos', settings: 'dados' } as const
 const CYCLE_TABS = {
   config: 'configuracao',
   projects: 'projetos',

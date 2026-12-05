@@ -5,7 +5,7 @@ import { classColor, hasClassColor } from '@avaliaif/shared'
 import { db } from '../../config/firebase.ts'
 import { useActor } from '../../contexts/AuthContext.tsx'
 import { useAction, useAsync } from '../../hooks/useAsync.ts'
-import { createClass, listOwnClasses } from '../../services/operations.ts'
+import { countPendingJoinRequests, createClass, listOwnClasses } from '../../services/operations.ts'
 import { PageHeader } from '../../components/layout/Shell.tsx'
 import { Alert, Badge, Button, Card, Checkbox, ColorDot, Empty, Modal, Spinner, cx } from '../../components/ui/index.tsx'
 import { ClassForm } from './ClassForm.tsx'
@@ -15,6 +15,13 @@ const ClassesPage = () => {
   const actor = useActor()
   const navigate = useNavigate()
   const classes = useAsync(() => listOwnClasses(db, actor), [actor.uid])
+  // Pedidos de inclusão pendentes, por turma ativa (uma leitura de contagem cada). Uma contagem que
+  // falhar só deixa o cartão sem o selo; a aba Pedidos da turma mostra o erro.
+  const pending = useAsync(async () => {
+    const active = (classes.data ?? []).filter((item) => item.status === 'active')
+    const counts = await Promise.allSettled(active.map((item) => countPendingJoinRequests(db, item.id)))
+    return new Map(active.map((item, index) => [item.id, counts[index]!.status === 'fulfilled' ? (counts[index] as PromiseFulfilledResult<number>).value : 0]))
+  }, [classes.data])
   const action = useAction()
   const [creating, setCreating] = useState(false)
   const [createDirty, setCreateDirty] = useState(false)
@@ -49,6 +56,7 @@ const ClassesPage = () => {
                 <div className="flex items-start justify-between gap-2">
                   <h2 className="flex items-center gap-2 font-semibold">{color && <ColorDot hex={color.hex} />}{item.name}</h2>
                   <span className="flex shrink-0 gap-1">
+                    {(pending.data?.get(item.id) ?? 0) > 0 && <Badge tone="pending">{pending.data!.get(item.id)} pedido{pending.data!.get(item.id)! > 1 ? 's' : ''}</Badge>}
                     {item.ownerUid !== actor.uid && <Badge tone="info">Compartilhada</Badge>}
                     {item.status === 'archived' && <Badge>Arquivada</Badge>}
                   </span>
@@ -76,7 +84,7 @@ const ClassesPage = () => {
       <Card className="mt-8" title="Como funciona">
         <ol className="list-decimal space-y-1 pl-5 text-sm text-slate-700">
           <li><strong>Crie a turma</strong> em "Nova turma". Se outro servidor vai ajudar, adicione o e-mail dele na aba <strong>Dados da turma</strong>, em "Servidores com acesso".</li>
-          <li><strong>Cadastre os alunos</strong> na aba Alunos: copie a lista de Participantes do SIGAA e cole em "Importar do SIGAA" (também aceita e-mails ou CSV).</li>
+          <li><strong>Cadastre os alunos</strong> na aba Alunos: copie a lista de Participantes do SIGAA e cole em "Importar do SIGAA" (também aceita e-mails ou CSV). Se preferir, deixe a turma visível em <strong>Dados da turma</strong>: os alunos pedem para entrar e você aceita na aba <strong>Pedidos</strong>.</li>
           <li><strong>Crie um ciclo de avaliação</strong> com critérios, pesos, prazos e a visibilidade dos resultados. Em Projetos, cole os grupos da planilha (Grupo, Nome e Categoria).</li>
           <li><strong>Confira e abra o ciclo</strong>: a aba Visão do aluno mostra a tela de cada aluno e, na etapa "Prévia dos resultados", como os resultados vão ficar; ao abrir, cada aluno recebe as avaliações que deve fazer, e os QR Codes levam a cada projeto.</li>
           <li><strong>Acompanhe a participação</strong>. Dispense ausentes com justificativa (ou permita encerrar com pendências) e encerre o ciclo.</li>

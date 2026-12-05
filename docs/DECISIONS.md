@@ -314,3 +314,23 @@ O `package.json` da raiz lista em `allowScripts` os pacotes com scripts de insta
 - **Dependência nova com script:** o `npm ci` falha, local e no CI (inclusive nos PRs do Dependabot), até alguém ler o script e rodar `npm install-scripts deny <pacote>` ou, se ele for necessário, `npm install-scripts approve <pacote>` (entrada fixada na versão).
 - **npm 11.20 ou superior:** exigido em `engines`; versões anteriores ignoram a lista e rodam todos os scripts.
 - **Limpeza:** `npm install-scripts prune` retira entradas de pacotes que saíram da árvore.
+
+## 04/12/2026 — Liberação das avaliações por projeto
+
+Alunos avaliaram projetos que ainda não tinham sido apresentados. O ciclo ganhou `settings.projectRelease`: `all` (padrão; ausente também vale `all`, sem migração) ou `manual`. No modo `manual`, o documento do ciclo guarda `releasedProjects` (projeto → horário da liberação) e `lastRelease`. As regras exigem o projeto liberado para gravar avaliação, rascunho ou voto do público geral, sem leituras extras, porque o ciclo já é lido. As consequências:
+
+- **Uma liberação por escrita:** o mapa muda exatamente na entrada `lastRelease`, com `request.time` ao liberar, e a auditoria `project.release` ou `project.unrelease` aponta para o projeto. Os ids de projeto não têm `@`, então o ciclo continua sem e-mails (SEG-01).
+- **Liberar todos:** passa o modo para `all`, com auditoria `cycle.releaseAll`, e não volta a `manual` com o ciclo aberto. Para voltar, pausar para edição.
+- **Bloquear de novo:** impede novos envios e rascunhos; o que já foi enviado continua valendo e entra na apuração.
+- **Atualização na tela:** só no modo `manual` e com o ciclo aberto, a tela do aluno ouve o documento do ciclo (`onSnapshot`), para o botão Avaliar aparecer sem recarregar. Custa uma leitura por liberação para cada aluno com a tela aberta. Isso é uma exceção à regra de não usar ouvintes.
+- **Avaliações antecipadas já enviadas:** continuam valendo. O servidor não grava avaliações (RN19); anulá-las exigiria uma transição própria, que fica fora desta decisão.
+
+## 04/12/2026 — Diretório de turmas e pedidos de inclusão
+
+O aluno pode encontrar uma turma e pedir para entrar, em vez de esperar a importação. A turma só aparece quando o servidor a marca como visível. Nesse caso, `classDirectory/{classId}` recebe uma cópia mínima: nome, disciplina, curso, câmpus, período, cor e e-mail do responsável. As regras conferem cada campo com a turma na mesma escrita e só aceitam a cópia com a turma ativa. Arquivar ou esconder a turma apaga a cópia. A turma em si continua legível só por quem a gerencia e pelos membros ativos. As consequências:
+
+- **Pedido:** `classes/{c}/joinRequests/{email}` tem o e-mail do token como id, então há um pedido por aluno e turma. O nome é o do token Google (`request.auth.token.name`), não um texto livre, e a mensagem tem no máximo 300 caracteres. Só um aluno `@aluno.ifsc.edu.br` que não seja membro ativo pede, e só com a turma no diretório.
+- **Decisão:** o responsável ou um co-servidor aceita ou recusa, com `decidedBy` e `decidedByEmail` conferidos com o token. Aceitar exige a matrícula ativa na mesma escrita, criada ou reativada com a data de inclusão preservada. Recusado, só o servidor reconsidera; cancelado, ou aceito e depois removido, o aluno pode pedir de novo.
+- **Leitura:** o aluno lê só os próprios pedidos (consulta de grupo por `email`, com o índice declarado em `firestore.indexes.json`); a turma lê os dela. O diretório não tem e-mail de aluno.
+- **Ciclos abertos:** continuam com o retrato da abertura (RN34). Ao aceitar com ciclo aberto, a tela indica pausar e reabrir o ciclo para incluir o aluno.
+- **Implantação:** as regras e o índice precisam ser publicados antes do front-end, porque o ciclo novo grava `releasedProjects` e a edição da turma lê o diretório.

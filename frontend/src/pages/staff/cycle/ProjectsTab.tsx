@@ -6,6 +6,7 @@ import { useAction } from '../../../hooks/useAsync.ts'
 import { type ProjectInput, deleteProject, importProjects, saveProject } from '../../../services/operations.ts'
 import { Alert, Badge, Button, Card, Checkbox, Empty, Field, Input, Modal, Textarea, cx } from '../../../components/ui/index.tsx'
 import type { CycleContext } from './types.ts'
+import { ReleasePanel } from './ReleasePanel.tsx'
 import { entryUrl } from '../../../routing.ts'
 import { HelpVideo } from '../../../components/ui/HelpVideo.tsx'
 
@@ -254,6 +255,7 @@ const ProjectsTab = ({ context }: { context: CycleContext }) => {
 
   return (
     <div className="space-y-4">
+      <ReleasePanel context={context} />
       {cycle.settings.publicVoting === true && (
         <Card title="Votação do público geral">
           <p className="text-sm text-slate-600">Qualquer aluno @aluno.ifsc.edu.br com este link pode votar nos projetos{editable ? ', depois que o ciclo for aberto' : ''}. Alunos da turma que usarem o link são levados às próprias avaliações obrigatórias. Os QR Codes dos projetos também levam à votação.</p>

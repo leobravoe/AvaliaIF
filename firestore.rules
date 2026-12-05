@@ -68,6 +68,19 @@ service cloud.firestore {
       return /databases/$(database)/documents/classes/$(classId)/auditLogs/$(logId);
     }
 
+    function directoryPath(classId) {
+      return /databases/$(database)/documents/classDirectory/$(classId);
+    }
+
+    function memberPathOf(classId, email) {
+      return /databases/$(database)/documents/classes/$(classId)/members/$(email);
+    }
+
+    // Ids de projeto: minúsculas, números e hífen (sem "_" nem "@"), como em projects.
+    function isProjectId(value) {
+      return value is string && value.matches('[a-z0-9][a-z0-9-]{0,39}');
+    }
+
     // Pode gerenciar o conteúdo da turma: o dono ou um co-servidor cadastrado por ele.
     function isOwner(classId) {
       return isStaff()
@@ -170,6 +183,38 @@ service cloud.firestore {
       allow read: if isStudent() && resource.data.email == myEmail();
     }
 
+    // Consulta do aluno aos próprios pedidos de inclusão (consulta de grupo de coleções por e-mail).
+    match /{path=**}/joinRequests/{requestEmail} {
+      allow read: if isStudent() && resource.data.email == myEmail();
+    }
+
+    // ---------- Diretório de turmas visíveis a alunos ----------
+    // Cópia mínima da turma, sem e-mail de aluno, conferida campo a campo com a turma na mesma
+    // escrita. Existe só enquanto a turma aceita pedidos de inclusão; apagar a esconde.
+    match /classDirectory/{classId} {
+      function validEntry() {
+        let d = request.resource.data;
+        let turma = getAfter(classPath(classId)).data;
+        return isOwner(classId)
+          && turma.status == 'active'
+          && d.keys().hasOnly(['name', 'subject', 'course', 'campus', 'year', 'semester', 'color', 'ownerEmail', 'updatedAt'])
+          && d.keys().hasAll(['name', 'subject', 'course', 'campus', 'year', 'semester', 'color', 'ownerEmail', 'updatedAt'])
+          && d.name == turma.name
+          && d.subject == turma.subject
+          && d.course == turma.course
+          && d.campus == turma.campus
+          && d.year == turma.year
+          && d.semester == turma.semester
+          && d.color == turma.get('color', 'branco')
+          && d.ownerEmail == turma.ownerEmail
+          && d.updatedAt == request.time;
+      }
+
+      allow read: if isStudent() || isOwner(classId);
+      allow create, update: if validEntry();
+      allow delete: if isOwner(classId);
+    }
+
     // ---------- Turmas ----------
 
     match /classes/{classId} {
@@ -241,6 +286,70 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // ----- Pedidos de inclusão: id do documento = e-mail normalizado do aluno -----
+      // Um pedido por aluno e turma. O aluno pede (só com a turma no diretório), cancela e pede de
+      // novo; o servidor aceita (com a matrícula ativa na mesma escrita) ou recusa. Recusado, só o
+      // servidor reconsidera.
+      match /joinRequests/{requestEmail} {
+        function requestKeys() {
+          return ['classId', 'email', 'name', 'message', 'status', 'createdAt', 'updatedAt', 'decidedBy', 'decidedByEmail', 'decidedAt'];
+        }
+
+        // Pedido novo (ou renovado) do próprio aluno.
+        function studentAsks() {
+          let d = request.resource.data;
+          return isStudent()
+            && requestEmail == myEmail()
+            && exists(directoryPath(classId))
+            && classActive(classId)
+            && !isActiveMember(classId)
+            && d.keys().hasOnly(requestKeys()) && d.keys().hasAll(requestKeys())
+            && d.classId == classId
+            && d.email == requestEmail
+            // O nome exibido ao servidor é o da conta Google, não um texto livre.
+            && d.name == request.auth.token.get('name', '')
+            && str(d.name, 0, 200)
+            && str(d.message, 0, 300)
+            && d.status == 'pending'
+            && d.decidedBy == null && d.decidedByEmail == null && d.decidedAt == null
+            && d.updatedAt == request.time;
+        }
+
+        function staffDecides() {
+          let d = request.resource.data;
+          let o = resource.data;
+          return isOwner(classId)
+            && onlyChanged(['status', 'updatedAt', 'decidedBy', 'decidedByEmail', 'decidedAt'])
+            && ((o.status == 'pending' && d.status in ['approved', 'rejected'])
+                || (o.status == 'rejected' && d.status == 'approved'))
+            && d.decidedBy == request.auth.uid
+            && d.decidedByEmail == myEmail()
+            && d.decidedAt == request.time
+            && d.updatedAt == request.time
+            // Aceitar exige a matrícula ativa gravada na mesma requisição.
+            && (d.status != 'approved'
+                || (existsAfter(memberPathOf(classId, requestEmail))
+                    && getAfter(memberPathOf(classId, requestEmail)).data.status == 'active'));
+        }
+
+        allow get: if isOwner(classId) || (isStudent() && requestEmail == myEmail());
+        allow list: if isOwner(classId);
+        allow create: if studentAsks() && request.resource.data.createdAt == request.time;
+        allow update: if
+          // O aluno cancela o pedido pendente.
+          (isStudent() && requestEmail == myEmail()
+            && resource.data.status == 'pending'
+            && request.resource.data.status == 'cancelled'
+            && onlyChanged(['status', 'updatedAt'])
+            && request.resource.data.updatedAt == request.time)
+          // O aluno pede de novo depois de cancelar, ou depois de aceito e removido da turma.
+          || (resource.data.status in ['cancelled', 'approved']
+            && studentAsks()
+            && request.resource.data.createdAt == resource.data.createdAt)
+          || staffDecides();
+        allow delete: if false;
+      }
+
       // ----- Auditoria: somente inclusão, sempre junto da operação registrada (SEG-02) -----
       match /auditLogs/{logId} {
         // O documento da operação, depois da escrita, precisa apontar para este registro:
@@ -262,7 +371,8 @@ service cloud.firestore {
         allow create: if isOwner(classId)
           && request.resource.data.keys().hasOnly(['action', 'cycleId', 'target', 'reason', 'actorUid', 'actorEmail', 'at'])
           && request.resource.data.action in ['cycle.open', 'cycle.extend', 'cycle.close', 'cycle.reopen',
-               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'cycle.relax', 'cycle.edit', 'cycle.visibility', 'assignment.waive', 'evaluation.moderate']
+               'cycle.publish', 'cycle.republish', 'cycle.revoke', 'cycle.archive', 'cycle.relax', 'cycle.edit', 'cycle.visibility', 'cycle.releaseAll', 'project.release', 'project.unrelease',
+               'assignment.waive', 'evaluation.moderate']
           && str(request.resource.data.cycleId, 1, 100)
           && linkedToTransition(request.resource.data)
           && str(request.resource.data.target, 0, 300)
@@ -294,6 +404,9 @@ service cloud.firestore {
             && (!('publicVoting' in d.settings) || d.settings.publicVoting is bool)
             && d.settings.resultsVisibility in ['private', 'comparative', 'shared', 'open']
             && (!('showOtherComments' in d.settings) || d.settings.showOtherComments is bool)
+            && (!('projectRelease' in d.settings) || d.settings.projectRelease in ['all', 'manual'])
+            && (!('releasedProjects' in d) || d.releasedProjects is map)
+            && (!('lastRelease' in d) || d.lastRelease == null || isProjectId(d.lastRelease))
             && d.settings.showRanking is bool
             && d.settings.publicationMode == 'manual'
             && d.settings.scoreScale is number && d.settings.scoreScale > 0
@@ -311,6 +424,11 @@ service cloud.firestore {
             'criteriaVersion', 'rubric', 'startAt', 'endAt', 'counters', 'lastSubmission', 'lastSubmissionAt',
             'lastWaiver', 'lastAuditId', 'openedAt', 'closedAt', 'publishedAt', 'activePublicationId',
             'publicationVersion', 'createdAt', 'updatedAt'];
+        }
+
+        // Liberação por projeto (04/12/2026): opcionais, porque os ciclos anteriores não as têm.
+        function releaseKeys() {
+          return ['releasedProjects', 'lastRelease'];
         }
 
         function configFields() {
@@ -366,6 +484,19 @@ service cloud.firestore {
           return cycle.settings.get('publicVoting', false) == true;
         }
 
+        function manualRelease(cycle) {
+          return cycle.settings.get('projectRelease', 'all') == 'manual';
+        }
+
+        // Projeto aceita avaliações: todos no modo "all"; no modo "manual", só os liberados.
+        function projectReleased(cycle, projectId) {
+          return !manualRelease(cycle) || projectId in cycle.get('releasedProjects', {});
+        }
+
+        function cycleProjectPath(projectId) {
+          return /databases/$(database)/documents/classes/$(classId)/cycles/$(cycleId)/projects/$(projectId);
+        }
+
         // --- Transições do servidor responsável ---
 
         function keepsCriteria(d, o) {
@@ -410,6 +541,28 @@ service cloud.firestore {
               && onlyChanged(['settings', 'lastAuditId', 'updatedAt'])
               && d.settings.diff(o.settings).affectedKeys().hasOnly(['resultsVisibility', 'showRanking', 'showOtherComments'])
               && auditedNow(classId, d.lastAuditId, 'cycle.visibility', cycleId))
+            // Liberação ou recolhimento de um projeto no modo "manual": muda exatamente a entrada
+            // `lastRelease` do mapa, com o horário da gravação ao liberar, e deixa auditoria.
+            || (o.status == 'open' && d.status == 'open'
+              && manualRelease(o)
+              && onlyChanged(['releasedProjects', 'lastRelease', 'lastAuditId', 'updatedAt'])
+              && isProjectId(d.lastRelease)
+              && exists(cycleProjectPath(d.lastRelease))
+              && d.releasedProjects is map
+              && d.releasedProjects.diff(o.get('releasedProjects', {})).affectedKeys().hasOnly([d.lastRelease])
+              && d.releasedProjects.diff(o.get('releasedProjects', {})).affectedKeys().size() == 1
+              && (d.lastRelease in d.releasedProjects
+                  ? (d.releasedProjects[d.lastRelease] == request.time
+                     && auditedNow(classId, d.lastAuditId, 'project.release', cycleId))
+                  : auditedNow(classId, d.lastAuditId, 'project.unrelease', cycleId))
+              && getAfter(auditPath(classId, d.lastAuditId)).data.target == d.lastRelease)
+            // Liberar todos: passa do modo "manual" para "all", de mão única durante o ciclo.
+            || (o.status == 'open' && d.status == 'open'
+              && onlyChanged(['settings', 'lastAuditId', 'updatedAt'])
+              && d.settings.diff(o.settings).affectedKeys().hasOnly(['projectRelease'])
+              && manualRelease(o)
+              && d.settings.projectRelease == 'all'
+              && auditedNow(classId, d.lastAuditId, 'cycle.releaseAll', cycleId))
             // Prorrogação do prazo.
             || (o.status == 'open' && d.status == 'open'
               && onlyChanged(['endAt', 'lastAuditId', 'updatedAt'])
@@ -519,8 +672,10 @@ service cloud.firestore {
           || (isActiveMember(classId) && resource.data.status in ['open', 'editing', 'closed', 'published', 'archived']);
 
         allow create: if isOwner(classId) && classActive(classId)
-          && request.resource.data.keys().hasOnly(cycleKeys())
+          && request.resource.data.keys().hasOnly(cycleKeys().concat(releaseKeys()))
           && request.resource.data.keys().hasAll(cycleKeys())
+          && request.resource.data.get('releasedProjects', {}) == {}
+          && request.resource.data.get('lastRelease', null) == null
           && validConfig(request.resource.data)
           && request.resource.data.classId == classId
           && request.resource.data.status == 'draft'
@@ -537,7 +692,7 @@ service cloud.firestore {
           && request.resource.data.createdAt == request.time
           && request.resource.data.updatedAt == request.time;
 
-        allow update: if request.resource.data.keys().hasOnly(cycleKeys())
+        allow update: if request.resource.data.keys().hasOnly(cycleKeys().concat(releaseKeys()))
           && validConfig(request.resource.data)
           && (
             (isOwner(classId) && staffEdit(request.resource.data, resource.data))
@@ -656,6 +811,7 @@ service cloud.firestore {
               && request.time < cycle.endAt
               && assignment.participantEmail == myEmail()
               && assignment.status == 'pending'
+              && projectReleased(cycle, assignment.projectId)
               && (cycle.settings.allowSelfEvaluation || !(myEmail() in project.memberEmails))
               && d.keys().hasOnly(['assignmentId', 'projectId', 'evaluatorEmail', 'evaluatorUid', 'status', 'scores',
                    'feedback', 'criteriaVersion', 'revision', 'submittedAt', 'createdAt', 'updatedAt'])
@@ -736,6 +892,7 @@ service cloud.firestore {
               && classActive(classId)
               && publicVotingOn(cycle)
               && cycle.status == 'open'
+              && projectReleased(cycle, d.projectId)
               && request.time >= cycle.startAt
               && request.time < cycle.endAt
               && d.keys().hasOnly(['projectId', 'evaluatorEmail', 'evaluatorUid', 'status', 'scores', 'feedback',

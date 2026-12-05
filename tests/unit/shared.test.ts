@@ -10,6 +10,9 @@ import {
   computeReviewByAudience,
   derivePhase,
   describe as describeStats,
+  isProjectId,
+  isProjectReleased,
+  projectReleaseMode,
   distribution,
   parseRoster,
   planOpening,
@@ -345,6 +348,21 @@ describe('configuração e estado do ciclo', () => {
     expect(derivePhase('open', counters, 100, 200, 150)).toBe('evaluating')
     expect(derivePhase('open', counters, 100, 200, 250)).toBe('awaiting')
     expect(derivePhase('open', { expected: 4, submitted: 3, waived: 1 }, 100, 200, 150)).toBe('ready')
+  })
+  it('liberação por projeto: ciclos antigos e o modo padrão liberam tudo; no manual, só o mapa', () => {
+    expect(DEFAULT_SETTINGS.projectRelease).toBe('all')
+    const legacy = { settings: { ...DEFAULT_SETTINGS, projectRelease: undefined } }
+    expect(projectReleaseMode(legacy.settings)).toBe('all')
+    expect(isProjectReleased(legacy, 'p1')).toBe(true)
+    const manual = { settings: { ...DEFAULT_SETTINGS, projectRelease: 'manual' as const }, releasedProjects: { p1: 1 } }
+    expect(isProjectReleased(manual, 'p1')).toBe(true)
+    expect(isProjectReleased(manual, 'p2')).toBe(false)
+    // Chaves herdadas de Object não contam como projeto liberado.
+    expect(isProjectReleased(manual, 'toString')).toBe(false)
+    expect(isProjectReleased({ settings: manual.settings }, 'p1')).toBe(false)
+    expect(isProjectId('grupo-a')).toBe(true)
+    expect(isProjectId('a@b')).toBe(false)
+    expect(isProjectId('p1__x')).toBe(false)
   })
 })
 

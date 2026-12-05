@@ -5,6 +5,9 @@
  * ausente, para demonstrar pendências e dispensa justificada. O ciclo aceita o público geral:
  * fora01..fora04@aluno.ifsc.edu.br votam de fora da turma. O projeto p1 recebe um único voto de
  * fora, para mostrar os recortes por público retidos juntos (SEG-07); o p2 recebe três.
+ * A turma fica visível em "Encontrar turmas", com pedidos de inclusão pendentes de fora02 e
+ * fora03 (fora01 ainda pode pedir). Um segundo ciclo libera as avaliações por projeto: p1 e p2
+ * liberados, os demais aguardando a apresentação.
  */
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -18,7 +21,10 @@ import {
   importMembers,
   listMyAssignments,
   openCycle,
+  requestToJoin,
   saveEvaluation,
+  setClassListed,
+  setProjectRelease,
   savePublicEvaluation,
   saveProject,
 } from '../../frontend/src/services/operations.ts'
@@ -52,8 +58,9 @@ it('popula os emuladores', async () => {
     projectId: PROJECT,
     firestore: { host: host!, port: Number(port), rules: readFileSync(resolve(import.meta.dirname, '../../firestore.rules'), 'utf8') },
   })
+  // `name` acompanha o nome da conta criada em googleAccount, como no token real.
   const context = (uid: string, email: string) => env.authenticatedContext(uid, {
-    email, email_verified: true, firebase: { sign_in_provider: 'google.com', identities: {} },
+    email, email_verified: true, name: email.split('@')[0], firebase: { sign_in_provider: 'google.com', identities: {} },
   } as never).firestore() as unknown as Firestore
 
   const staffEmail = 'prof@ifsc.edu.br'
@@ -110,6 +117,33 @@ it('popula os emuladores', async () => {
       scores, feedback: { strengths: `Voto de fora ${index + 1}: boa apresentação.`, improvements: 'Detalhar melhor o público-alvo.' },
     })
   }
+  // Liberação por projeto: segundo ciclo, com os mesmos projetos, aberto e com p1 e p2 liberados.
+  const feiraId = await createCycle(staffDb, classId, {
+    title: 'Feira de projetos (liberação por apresentação)',
+    description: 'Cada projeto é liberado para avaliação logo depois da apresentação da equipe.',
+    settings: { ...DEFAULT_SETTINGS, projectRelease: 'manual' },
+    criteria: DEFAULT_CRITERIA,
+    rubric: DEFAULT_RUBRIC,
+    startAt: new Date(Date.now() - 3600_000),
+    endAt: new Date(Date.now() + 7 * 86_400_000),
+  })
+  for (const [index, title] of titles.entries()) {
+    const members = students.slice(index * 6, index * 6 + 6)
+    await saveProject(staffDb, classId, feiraId, `p${index + 1}`, {
+      title, description: `Projeto fictício: ${title.toLowerCase()}.`, teamName: `Equipe 0${index + 1}`, category: index % 2 ? 'Jogos' : 'Sistemas',
+      memberEmails: members.map((s) => s.email), memberNames: members.map((s) => s.name),
+      imageUrl: '', repositoryUrl: '', applicationUrl: '', videoUrl: '', instructions: '', order: index + 1,
+    })
+  }
+  await openCycle(staffDb, staff, classId, feiraId)
+  for (const projectId of ['p1', 'p2']) await setProjectRelease(staffDb, staff, classId, feiraId, projectId, true)
+
+  // Diretório de turmas e pedidos de inclusão pendentes.
+  await setClassListed(staffDb, classId, true)
+  for (const [index, voter] of outsiders.slice(1, 3).entries()) {
+    await requestToJoin(context(voter.uid, voter.email), voter, classId, { name: voter.email.split('@')[0]!, message: index === 0 ? 'Sou da turma da tarde e apresento junto.' : '' })
+  }
+
   console.info(`Turma ${classId}, ciclo ${cycleId}. Entre como ${staffEmail} ou aluno01@aluno.ifsc.edu.br no modo emulador.`)
   await env.cleanup()
 }, 300_000)

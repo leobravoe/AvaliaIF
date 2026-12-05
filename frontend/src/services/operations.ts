@@ -10,7 +10,10 @@ import {
   type Timestamp,
   collection,
   collectionGroup,
+  deleteDoc,
+  deleteField,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
   increment,
@@ -24,12 +27,14 @@ import {
 } from 'firebase/firestore'
 import {
   type AssignmentDoc,
+  type ClassDirectoryDoc,
   type ClassDoc,
   type Criterion,
   type CycleDoc,
   type CycleSettings,
   type EvaluationDoc,
   type Feedback,
+  type JoinRequestDoc,
   type MemberDoc,
   type ModerationDoc,
   type ParticipantDoc,
@@ -47,6 +52,7 @@ import {
   type StaffGradeDoc,
   type TemplateDoc,
   MAX_CLASS_EDITORS,
+  MAX_JOIN_MESSAGE_LENGTH,
   DEFAULT_CLASS_COLOR,
   classColor,
   isClassColorId,
@@ -60,8 +66,12 @@ import {
   chunkByKey,
   computeReviewByAudience,
   criteriaIndex,
+  isProjectId,
+  isProjectReleased,
   isStaffEmail,
+  isStudentEmail,
   normalizeEmail,
+  projectReleaseMode,
   planOpening,
   planProjectSync,
   planReopen,
@@ -91,6 +101,9 @@ class OperationError extends Error {
     this.details = details
   }
 }
+
+/** Projeto ainda não liberado no modo "por projeto": a mesma recusa das regras, com explicação. */
+const NOT_RELEASED = 'Este projeto ainda não foi liberado para avaliação. Aguarde a apresentação da equipe e a liberação pelo servidor.'
 
 const withId = <T>(snapshot: QueryDocumentSnapshot<DocumentData>): WithId<T> => ({ ...(snapshot.data() as T), id: snapshot.id })
 
@@ -172,7 +185,17 @@ const updateClass = async (db: Firestore, classId: string, input: Partial<ClassI
     if (key === 'color' && !isClassColorId(value)) throw new OperationError('Escolha uma das cores da lista.')
     changes[key] = typeof value === 'string' && key !== 'status' && key !== 'color' ? value.trim() : value
   }
-  await updateDoc(classRef(db, classId), { ...changes, updatedAt: serverTimestamp() })
+  // A entrada do diretório repete os dados da turma (as regras conferem campo a campo): muda junto,
+  // na mesma escrita, e some quando a turma é arquivada.
+  const listed = await getDoc(directoryRef(db, classId))
+  const batch = writeBatch(db)
+  batch.update(classRef(db, classId), { ...changes, updatedAt: serverTimestamp() })
+  if (listed.exists()) {
+    const merged = { ...(await getClass(db, classId)), ...changes } as ClassDoc<Timestamp>
+    if (merged.status === 'active') batch.set(directoryRef(db, classId), directoryEntry(merged))
+    else batch.delete(directoryRef(db, classId))
+  }
+  await batch.commit()
 }
 
 /** Turmas que o servidor gerencia: as próprias e as compartilhadas com ele por outro servidor. */
@@ -268,6 +291,153 @@ const setMemberStatus = async (db: Firestore, classId: string, email: string, st
   await updateDoc(doc(db, 'classes', classId, 'members', email), { status, updatedAt: serverTimestamp() })
 }
 
+// ---------------------------------------------------------------- Diretório e pedidos de inclusão
+
+const directoryRef = (db: Firestore, classId: string) => doc(db, 'classDirectory', classId)
+const joinRequestRef = (db: Firestore, classId: string, email: string) => doc(db, 'classes', classId, 'joinRequests', normalizeEmail(email))
+
+/** Cópia mínima da turma para o diretório: as regras exigem os mesmos valores da turma. */
+const directoryEntry = (turma: ClassDoc<Timestamp>) => ({
+  name: turma.name,
+  subject: turma.subject,
+  course: turma.course,
+  campus: turma.campus,
+  year: turma.year,
+  semester: turma.semester,
+  // Turma sem o campo vale Branco, como nas regras (`get('color', 'branco')`).
+  color: isClassColorId(turma.color) ? turma.color : DEFAULT_CLASS_COLOR,
+  ownerEmail: turma.ownerEmail,
+  updatedAt: serverTimestamp(),
+})
+
+const isClassListed = async (db: Firestore, classId: string) => (await getDoc(directoryRef(db, classId))).exists()
+
+/**
+ * Mostra ou esconde a turma no diretório "Encontrar turmas". Visível, qualquer aluno IFSC vê os
+ * dados básicos dela e pode pedir inclusão; escondida, ninguém mais pede (os pedidos ficam).
+ */
+const setClassListed = async (db: Firestore, classId: string, listed: boolean) => {
+  if (!listed) {
+    await deleteDoc(directoryRef(db, classId))
+    return
+  }
+  const turma = await getClass(db, classId)
+  if (turma.status !== 'active') throw new OperationError('Reative a turma antes de deixá-la visível aos alunos.')
+  await setDoc(directoryRef(db, classId), directoryEntry(turma))
+}
+
+/** Turmas visíveis a alunos, para o aluno procurar e pedir inclusão. */
+const listClassDirectory = async (db: Firestore) => {
+  const snapshot = await getDocs(collection(db, 'classDirectory'))
+  return snapshot.docs
+    .map((item) => withId<ClassDirectoryDoc<Timestamp>>(item))
+    .sort((a, b) => b.year - a.year || a.name.localeCompare(b.name, 'pt-BR'))
+}
+
+/** Pedidos do próprio aluno, em todas as turmas. */
+const listMyJoinRequests = async (db: Firestore, actor: Actor) => {
+  const snapshot = await getDocs(query(collectionGroup(db, 'joinRequests'), where('email', '==', normalizeEmail(actor.email))))
+  return snapshot.docs.map((item) => withId<JoinRequestDoc<Timestamp>>(item))
+}
+
+/**
+ * O aluno pede inclusão na turma. `name` é o nome da conta Google (claim `name` do token), que as
+ * regras conferem. Um pedido por aluno e turma: cancelado, ou aceito e depois removido, pode ser
+ * renovado; recusado, só o servidor reconsidera.
+ */
+const requestToJoin = async (db: Firestore, actor: Actor, classId: string, input: { name: string; message: string }) => {
+  const email = normalizeEmail(actor.email)
+  if (!isStudentEmail(email)) throw new OperationError('Somente alunos com e-mail @aluno.ifsc.edu.br pedem inclusão em turmas.')
+  const message = input.message.trim()
+  if (message.length > MAX_JOIN_MESSAGE_LENGTH) throw new OperationError(`A mensagem tem no máximo ${MAX_JOIN_MESSAGE_LENGTH} caracteres.`)
+  const ref = joinRequestRef(db, classId, email)
+  const previous = (await getDoc(ref)).data() as JoinRequestDoc<Timestamp> | undefined
+  if (previous?.status === 'pending') throw new OperationError('Seu pedido já foi enviado e aguarda o servidor.')
+  if (previous?.status === 'rejected') throw new OperationError('O servidor recusou seu pedido. Converse com ele se achar que houve engano.')
+  await setDoc(ref, {
+    classId,
+    email,
+    name: input.name,
+    message,
+    status: 'pending',
+    createdAt: previous?.createdAt ?? serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    decidedBy: null,
+    decidedByEmail: null,
+    decidedAt: null,
+  })
+}
+
+const cancelJoinRequest = async (db: Firestore, actor: Actor, classId: string) => {
+  await updateDoc(joinRequestRef(db, classId, actor.email), { status: 'cancelled', updatedAt: serverTimestamp() })
+}
+
+const listJoinRequests = async (db: Firestore, classId: string) => {
+  const snapshot = await getDocs(collection(db, 'classes', classId, 'joinRequests'))
+  return snapshot.docs
+    .map((item) => withId<JoinRequestDoc<Timestamp>>(item))
+    .sort((a, b) => a.createdAt.toMillis() - b.createdAt.toMillis())
+}
+
+/** Quantidade de pedidos pendentes (consulta de contagem: uma leitura por turma). */
+const countPendingJoinRequests = async (db: Firestore, classId: string) => {
+  const snapshot = await getCountFromServer(query(collection(db, 'classes', classId, 'joinRequests'), where('status', '==', 'pending')))
+  return snapshot.data().count
+}
+
+/**
+ * Aceita pedidos: cada aceite grava, na mesma escrita, a matrícula ativa (nova ou reativada, com a
+ * data de inclusão preservada) e a decisão no pedido. Pedidos já decididos de outra forma são
+ * ignorados. Devolve os e-mails aceitos.
+ */
+const approveJoinRequests = async (db: Firestore, actor: Actor, classId: string, emails: string[]) => {
+  const wanted = new Set(emails.map(normalizeEmail))
+  const [requests, members] = await Promise.all([listJoinRequests(db, classId), listMembers(db, classId)])
+  const byEmail = new Map(members.map((member) => [member.email, member]))
+  const targets = requests.filter((item) => wanted.has(item.email) && (item.status === 'pending' || item.status === 'rejected'))
+  // Dois documentos por pedido; metade do limite do lote.
+  for (const part of chunk(targets, Math.floor(WRITE_BATCH_LIMIT / 2))) {
+    const batch = writeBatch(db)
+    for (const request of part) {
+      const member = byEmail.get(request.email)
+      if (member?.status !== 'active') {
+        batch.set(doc(db, 'classes', classId, 'members', request.email), {
+          classId,
+          email: request.email,
+          name: member?.name || request.name,
+          studentNumber: member?.studentNumber ?? '',
+          status: 'active',
+          addedAt: member?.addedAt ?? serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+      }
+      batch.update(joinRequestRef(db, classId, request.email), decision(actor, 'approved'))
+    }
+    await batch.commit()
+  }
+  return targets.map((item) => item.email)
+}
+
+const decision = (actor: Actor, status: 'approved' | 'rejected') => ({
+  status,
+  decidedBy: actor.uid,
+  decidedByEmail: normalizeEmail(actor.email),
+  decidedAt: serverTimestamp(),
+  updatedAt: serverTimestamp(),
+})
+
+/** Recusa pedidos pendentes. O aluno não pede de novo; o servidor ainda pode aceitar depois. */
+const rejectJoinRequests = async (db: Firestore, actor: Actor, classId: string, emails: string[]) => {
+  const wanted = new Set(emails.map(normalizeEmail))
+  const targets = (await listJoinRequests(db, classId)).filter((item) => wanted.has(item.email) && item.status === 'pending')
+  for (const part of chunk(targets, WRITE_BATCH_LIMIT)) {
+    const batch = writeBatch(db)
+    for (const request of part) batch.update(joinRequestRef(db, classId, request.email), decision(actor, 'rejected'))
+    await batch.commit()
+  }
+  return targets.map((item) => item.email)
+}
+
 const duplicateClass = async (db: Firestore, actor: Actor, classId: string, options: { name: string; copyMembers: boolean }) => {
   const source = await getClass(db, classId)
   const newId = await createClass(db, actor, {
@@ -322,6 +492,8 @@ const createCycle = async (db: Firestore, classId: string, input: CycleConfigInp
     lastSubmissionAt: null,
     lastWaiver: null,
     lastAuditId: null,
+    releasedProjects: {},
+    lastRelease: null,
     openedAt: null,
     closedAt: null,
     publishedAt: null,
@@ -846,6 +1018,39 @@ const changeVisibility = async (db: Firestore, actor: Actor, classId: string, cy
     return { settings: { ...cycle.settings, ...input } }
   })
 
+/**
+ * Libera (ou recolhe) as avaliações de um projeto no modo "por projeto", com auditoria. Recolher
+ * impede novos envios e rascunhos; o que já foi enviado continua valendo.
+ */
+const setProjectRelease = async (db: Firestore, actor: Actor, classId: string, cycleId: string, projectId: string, released: boolean) => {
+  if (!isProjectId(projectId)) throw new OperationError('Projeto inválido.')
+  const audit = auditRef(db, classId)
+  await runTransaction(db, async (transaction) => {
+    const snapshot = await transaction.get(cycleRef(db, classId, cycleId))
+    if (!snapshot.exists()) throw new OperationError('Ciclo não encontrado.')
+    const cycle = snapshot.data() as CycleDoc<Timestamp>
+    if (cycle.status !== 'open') throw new OperationError('A liberação por projeto vale com o ciclo em avaliação.')
+    if (projectReleaseMode(cycle.settings) !== 'manual') throw new OperationError('Neste ciclo todos os projetos já estão liberados.')
+    const already = Object.prototype.hasOwnProperty.call(cycle.releasedProjects ?? {}, projectId)
+    if (already === released) throw new OperationError(released ? 'Este projeto já está liberado.' : 'Este projeto ainda não foi liberado.')
+    transaction.set(audit, auditData(actor, released ? 'project.release' : 'project.unrelease', cycleId, projectId, ''))
+    transaction.update(cycleRef(db, classId, cycleId), {
+      [`releasedProjects.${projectId}`]: released ? serverTimestamp() : deleteField(),
+      lastRelease: projectId,
+      lastAuditId: audit.id,
+      updatedAt: serverTimestamp(),
+    })
+  })
+}
+
+/** Libera todos os projetos de uma vez: o ciclo passa ao modo "todos", sem volta enquanto aberto. */
+const releaseAllProjects = (db: Firestore, actor: Actor, classId: string, cycleId: string) =>
+  auditedTransition(db, actor, classId, cycleId, 'cycle.releaseAll', '', (cycle) => {
+    if (cycle.status !== 'open') throw new OperationError('A liberação vale com o ciclo em avaliação.')
+    if (projectReleaseMode(cycle.settings) !== 'manual') throw new OperationError('Todos os projetos já estão liberados.')
+    return { settings: { ...cycle.settings, projectRelease: 'all' } }
+  })
+
 const archiveCycle = (db: Firestore, actor: Actor, classId: string, cycleId: string, reason: string) =>
   auditedTransition(db, actor, classId, cycleId, 'cycle.archive', reason, (cycle) => {
     if (!['draft', 'closed', 'published'].includes(cycle.status)) throw new OperationError('Encerre o ciclo antes de arquivar.')
@@ -951,6 +1156,7 @@ const saveEvaluation = async (db: Firestore, actor: Actor, classId: string, cycl
   const payload = (cycle: CycleDoc<Timestamp>, previous: EvaluationDoc<Timestamp> | undefined) => {
     if (previous?.status === 'submitted' && !input.submit) throw new OperationError('Uma avaliação enviada não volta a rascunho.')
     if (previous?.status === 'submitted' && !cycle.settings.allowEvaluationEditing) throw new OperationError('Este ciclo não permite editar avaliações enviadas.')
+    if (!isProjectReleased(cycle, assignmentData.projectId)) throw new OperationError(NOT_RELEASED)
     const scores = Object.fromEntries(Object.entries(input.scores).filter(([key, value]) => cycle.criteriaIds.includes(key) && Number.isFinite(value)))
     return {
       assignmentId,
@@ -1025,6 +1231,7 @@ const loadPublicCycle = async (db: Firestore, actor: Actor, classId: string, cyc
 const savePublicEvaluation = async (db: Firestore, actor: Actor, classId: string, cycleId: string, projectId: string, input: { scores: Scores; feedback: Feedback }) => {
   const cycle = await getCycle(db, classId, cycleId)
   if (cycle.status !== 'open') throw new OperationError('O ciclo não está aceitando avaliações.')
+  if (!isProjectReleased(cycle, projectId)) throw new OperationError(NOT_RELEASED)
   const ref = doc(db, 'classes', classId, 'cycles', cycleId, 'publicEvaluations', publicEvaluationId(projectId, actor.email))
   const previous = (await getDoc(ref)).data() as PublicEvaluationDoc<Timestamp> | undefined
   if (previous && !cycle.settings.allowEvaluationEditing) throw new OperationError('Este ciclo não permite editar avaliações enviadas.')
@@ -1337,6 +1544,16 @@ export {
   importMembers,
   setMemberStatus,
   duplicateClass,
+  isClassListed,
+  setClassListed,
+  listClassDirectory,
+  listMyJoinRequests,
+  requestToJoin,
+  cancelJoinRequest,
+  listJoinRequests,
+  countPendingJoinRequests,
+  approveJoinRequests,
+  rejectJoinRequests,
   createCycle,
   updateCycleConfig,
   getCycle,
@@ -1359,6 +1576,8 @@ export {
   archiveCycle,
   changeVisibility,
   relaxRequirement,
+  setProjectRelease,
+  releaseAllProjects,
   listAssignments,
   listParticipants,
   listEvaluations,
