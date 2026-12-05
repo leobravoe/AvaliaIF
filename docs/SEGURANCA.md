@@ -638,3 +638,4 @@ Situação atual das lacunas residuais das rodadas acima. Ao fechar uma, atualiz
 | HSTS e cabeçalhos no GitHub Pages | Aceita: o Pages não permite cabeçalhos; HTTPS por redirecionamento 301 e "Enforce HTTPS" |
 | TLS 1.0 e 1.1 nos serviços do Google | Do provedor: aceitos para clientes antigos; navegadores atuais não os negociam |
 | Co-servidor sem aceite e sem saída própria | Fechada em 03/12/2026: o co-servidor deixa a turma sozinho; a inclusão continua sem aceite prévio, por decisão do responsável |
+| Scripts de instalação de dependências | Fechada em 04/12/2026: `allowScripts` no `package.json` nega os quatro (`core-js`, `protobufjs`, `re2` e `@firebase/util`), nenhum necessário ao projeto, e `.npmrc` liga `strict-allow-scripts`: um pacote novo com script faz o `npm ci` falhar até ser revisado. Vale com npm 11.20 ou superior (`engines`) |

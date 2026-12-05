@@ -365,6 +365,14 @@ Próxima pendência: ajustar o texto do modal de privacidade quando houver norma
 
 Próxima pendência: a partir de 11/12/2026, aceitar o PR semanal do Dependabot com `firebase-tools`, `vite` e os demais; conferir se alguma versão do `firebase-tools` passa a aceitar o `tar` 8.
 
+## Scripts de instalação negados (04/12/2026)
+
+| Entrega | Verificação |
+| --- | --- |
+| `allowScripts` no `package.json` nega os scripts de instalação de `core-js`, `protobufjs`, `re2` e `@firebase/util`; `.npmrc` com `strict-allow-scripts=true`; `engines` exige npm 11.20. Ferramentas locais atualizadas pelo winget (Node 26.13.1, JDK 25.0.5.1 como `JAVA_HOME`, Git 2.56.1, GitHub CLI 2.106.0, FFmpeg 9.1, Python 3.13.17 e 3.14.10), respeitando a espera de 7 dias | Antes: `npm ci` com npm 11.20 ainda rodava o script do `re2` (binário baixado de novo). Depois: `npm install-scripts ls` sem pendências, binário ausente, typecheck, `test:unit` (62), `test:rules` (64) e build verdes; CI do PR |
+
+Próxima pendência: revisar cada pacote com script que o `npm ci` acusar nos PRs do Dependabot.
+
 ## Etapa 11 — implantação
 
 | Item | Situação |
